@@ -37,6 +37,12 @@ union SDL_Event;
 // picture of each loop is shown, and the core is told (GET_FASTFORWARDING).
 constexpr double CORE_SESSION_FAST_FORWARD_BUDGET = 0.75;
 
+// A libretro pixel format as ours (the layouts are the same): RGB565,
+// 0RGB1555 as xrgb1555, anything else as xrgb8888. The one place that says
+// how a core's frame is laid out: its texture, a screenshot, a stream and a
+// guest link's card all ask here.
+FramePixelFormat core_session_pixel_format(retro_pixel_format format);
+
 // What the session's frames cost, for debug UIs and benchmarks. Times are
 // wall-clock (SDL_GetTicksNS) totals since the core started.
 struct CoreSessionStats

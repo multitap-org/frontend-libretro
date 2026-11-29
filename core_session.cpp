@@ -32,8 +32,7 @@ static void destroy_texture(CoreSession* session, AppShell* shell)
     session->uploaded_serial = 0;
 }
 
-// The texture format for a libretro pixel format (the layouts are the same).
-static FramePixelFormat texture_format_for(retro_pixel_format format)
+FramePixelFormat core_session_pixel_format(retro_pixel_format format)
 {
     switch (format)
     {
@@ -63,7 +62,7 @@ static bool use_native_pixel_formats(const AppShell* shell)
 // host keeps it native, XRGB8888-with-alpha when it converts.
 static FramePixelFormat frame_texture_format(const LibretroHost* host)
 {
-    return host->native_pixel_formats ? texture_format_for(host->pixel_format) : FramePixelFormat::xrgb8888;
+    return host->native_pixel_formats ? core_session_pixel_format(host->pixel_format) : FramePixelFormat::xrgb8888;
 }
 
 // Makes sure the texture can hold width x height in `format`. Recreating it
@@ -103,7 +102,7 @@ void core_session_upload_video(CoreSession* session, AppShell* shell)
     // A frame in another format than the texture (the core changed it) waits
     // for run_frame's ensure_texture.
     if (video->bytes_per_pixel != session->texture.bytes_per_pixel ||
-        (session->host->native_pixel_formats ? texture_format_for(video->format) : FramePixelFormat::xrgb8888) !=
+        (session->host->native_pixel_formats ? core_session_pixel_format(video->format) : FramePixelFormat::xrgb8888) !=
             session->texture.format)
     {
         return;
