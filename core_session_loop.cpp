@@ -141,11 +141,7 @@ static CoreSessionFrame run_dvr_frame(CoreSession* session, AppShell* shell)
     }
     audio_output_set_sample_rate(&session->audio, session->host->av_info.timing.sample_rate);
     audio_output_push(&session->audio, session->host->audio.samples, session->host->audio.frames);
-    const LibretroVideoFrame* video = &session->host->video;
-    if (video->width > 0 && video->height > 0)
-    {
-        core_session_ensure_texture(session, shell, video->width, video->height, core_session_frame_texture_format(session->host));
-    }
+    core_session_fit_texture(session, shell);
     return CoreSessionFrame::ran;
 }
 
@@ -263,11 +259,7 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
     core_session_cache_options(session);   // a core may declare its options again at runtime
 
     // A core may grow its image at runtime (SET_SYSTEM_AV_INFO).
-    const LibretroVideoFrame* video = &session->host->video;
-    if (video->width > 0 && video->height > 0)
-    {
-        core_session_ensure_texture(session, shell, video->width, video->height, core_session_frame_texture_format(session->host));
-    }
+    core_session_fit_texture(session, shell);
     return CoreSessionFrame::ran;
 }
 

@@ -21,6 +21,7 @@ void core_session_destroy_texture(CoreSession* session, AppShell* shell);
 bool core_session_ensure_texture(CoreSession* session, AppShell* shell, uint32_t width, uint32_t height,
                                  FramePixelFormat format);
 FramePixelFormat core_session_frame_texture_format(const LibretroHost* host);
+void core_session_fit_texture(CoreSession* session, AppShell* shell);
 bool core_session_use_native_pixel_formats(const AppShell* shell);
 
 // The core's last frame, cropped and scaled (or not: native) as in

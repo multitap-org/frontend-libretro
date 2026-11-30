@@ -76,6 +76,17 @@ bool core_session_ensure_texture(CoreSession* session, AppShell* shell, uint32_t
     return true;
 }
 
+// Grows the texture to the size of the core's last frame (a core may do that
+// at runtime). Nothing if there is no frame yet.
+void core_session_fit_texture(CoreSession* session, AppShell* shell)
+{
+    const LibretroVideoFrame* video = &session->host->video;
+    if (video->width > 0 && video->height > 0)
+    {
+        core_session_ensure_texture(session, shell, video->width, video->height, core_session_frame_texture_format(session->host));
+    }
+}
+
 void core_session_upload_video(CoreSession* session, AppShell* shell)
 {
     const LibretroVideoFrame* video = &session->host->video;
