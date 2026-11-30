@@ -62,19 +62,26 @@ bool core_session_handle_event(CoreSession* session, AppShell* shell, const SDL_
     return false;
 }
 
+// The RetroPad of every port, buttons and sticks, copied into `to`.
+static void copy_pads(LibretroInputState* to, const uint16_t buttons[LIBRETRO_MAX_PORTS],
+                      const int16_t analog[LIBRETRO_MAX_PORTS][2][2])
+{
+    for (unsigned port = 0; port < LIBRETRO_MAX_PORTS; port++)
+    {
+        to->joypad_buttons[port] = buttons[port];
+        for (int stick = 0; stick < 2; stick++)
+        {
+            to->analog[port][stick][0] = analog[port][stick][0];
+            to->analog[port][stick][1] = analog[port][stick][1];
+        }
+    }
+}
+
 void core_session_set_pads(CoreSession* session, const uint16_t buttons[LIBRETRO_MAX_PORTS],
                            const int16_t analog[LIBRETRO_MAX_PORTS][2][2])
 {
     session->external_pads = true;
-    for (unsigned port = 0; port < LIBRETRO_MAX_PORTS; port++)
-    {
-        session->pads.joypad_buttons[port] = buttons[port];
-        for (int stick = 0; stick < 2; stick++)
-        {
-            session->pads.analog[port][stick][0] = analog[port][stick][0];
-            session->pads.analog[port][stick][1] = analog[port][stick][1];
-        }
-    }
+    copy_pads(&session->pads, buttons, analog);
 }
 
 bool core_session_fast_forwarding(const CoreSession* session)
@@ -178,15 +185,7 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
     LibretroInputState input = {};
     if (session->external_pads)
     {
-        for (unsigned port = 0; port < LIBRETRO_MAX_PORTS; port++)
-        {
-            input.joypad_buttons[port] = session->pads.joypad_buttons[port];
-            for (int stick = 0; stick < 2; stick++)
-            {
-                input.analog[port][stick][0] = session->pads.analog[port][stick][0];
-                input.analog[port][stick][1] = session->pads.analog[port][stick][1];
-            }
-        }
+        copy_pads(&input, session->pads.joypad_buttons, session->pads.analog);
     }
     else
     {
