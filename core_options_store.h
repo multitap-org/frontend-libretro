@@ -1,7 +1,7 @@
 #pragma once
 
 // Core option values kept per core, per content folder and per game (decided
-// by Andrés, plan-milestones milestone 4): so a core that runs several
+// by Andrés): so a core that runs several
 // systems (GBA and GBC) doesn't mix their options.
 //
 // One file, settings/core_options.cfg (settings_file's INI dialect), a

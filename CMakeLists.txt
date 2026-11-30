@@ -1,7 +1,9 @@
 # frontend_libretro: what every libretro frontend shares on top of
 # host-libretro and frontend_common: the core session (run a core in a window:
-# video texture, audio, timing, input, states), keyboard and fixed controls,
-# and the catalog of installed cores. Used by piccolo and libretro-test-frontend
+# video texture, audio, timing, input, states), rewind and its DVR, core
+# option storage and cache, keyboard and fixed controls, the catalog of
+# installed cores, the signed index of downloadable cores and the core
+# downloader. Used by piccolo and libretro-test-frontend
 # (later Multitap); each adds only its own UI.
 # A library: it doesn't build alone. The frontend adds host-libretro and
 # frontends-common first.

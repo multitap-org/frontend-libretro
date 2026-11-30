@@ -2,8 +2,8 @@
 
 // A libretro core running in a frontend window: everything between "the user
 // picked a core and content" and "the picture is on screen and the sound is
-// playing". Shared by every libretro frontend (piccolo, the host-libretro test
-// frontend), which only add their own UI around it.
+// playing". Shared by every libretro frontend (piccolo, libretro-test-frontend),
+// which only add their own UI around it.
 //
 // Per loop:
 //   while (SDL_PollEvent(&event))
@@ -172,7 +172,7 @@ bool core_session_special_game_name(const char* const* content_paths, uint32_t c
 
 // Keyboard (to the core, see keyboard_input.h), gamepads coming and going,
 // short taps on the fixed controls, the fast forward key (hold Space).
-// Returns true if the frontend should ignore the event (none, for now).
+// Always false today; the frontend may treat true as "handled".
 // `keyboard_for_joypad`: false while the frontend's
 // own UI wants the keyboard (a text field has focus).
 bool core_session_handle_event(CoreSession* session, AppShell* shell, const SDL_Event* event, bool keyboard_for_joypad);
@@ -208,7 +208,6 @@ bool core_session_copy_picture(CoreSession* session, AppShell* shell, VideoTextu
 // Exact timing mode: sleeps until the next frame is due. Call at the end of the loop.
 void core_session_wait(const CoreSession* session);
 
-// Savestates in `state_slot`. False if nothing runs or it failed (`message` says why).
 // A savestate's thumbnail: the picture as it is shown (decided by Andrés,
 // 2026-11-14: "con el aspect ratio que estamos usando, para que no se vean
 // feos"): the frame cropped like on screen, scaled (smoothly) to the

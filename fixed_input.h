@@ -1,6 +1,6 @@
 #pragma once
 
-// Fixed controls for the host-libretro test frontend: no remapping, on purpose.
+// Fixed controls for libretro-test-frontend: no remapping, on purpose.
 //
 // Keyboard (RetroArch's defaults):          Gamepad (SDL3, by position):
 //   Arrows        D-pad                       D-pad          D-pad

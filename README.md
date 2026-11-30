@@ -2,8 +2,9 @@
 
 What every multitap libretro frontend shares on top of host-libretro and
 frontends-common: the core session (run a core in a window: video texture,
-audio, timing, input, savestates), core options storage, keyboard and fixed
-controls, and the catalog of installed cores. No UI of its own.
+audio, timing, input, savestates), rewind and its DVR, core options storage
+and cache, keyboard and fixed controls, the catalog of installed cores, the
+signed index of downloadable cores and the core downloader. No UI of its own.
 
 A library: it doesn't build on its own. A frontend adds it as a submodule,
 after host-libretro and frontends-common.

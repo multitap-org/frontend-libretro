@@ -59,7 +59,7 @@ static bool use_native_pixel_formats(const AppShell* shell)
 }
 
 // The texture format the host's frames come in: the core's format when the
-// host keeps it native, XRGB8888-with-alpha when it converts.
+// host keeps it native, XRGB8888 when it converts.
 static FramePixelFormat frame_texture_format(const LibretroHost* host)
 {
     return host->native_pixel_formats ? core_session_pixel_format(host->pixel_format) : FramePixelFormat::xrgb8888;

@@ -98,7 +98,7 @@ struct CoreRewindMeasure
     uint64_t start_frame = 0;
     RewindRecorderStats start_stats = {};
 
-    // The verdict's numbers (shares of a frame), for the log and docs/rewind.md.
+    // The verdict's numbers (shares of a frame), for the log.
     double record = 0.0;   // serialize
     double load   = 0.0;
     double encode = 0.0;
