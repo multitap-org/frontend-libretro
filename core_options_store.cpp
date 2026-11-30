@@ -1,3 +1,6 @@
+// Core option values per core, per content folder and per game: the
+// settings/core_options.cfg file, its layers and what applies on top.
+
 #include "core_options_store.h"
 
 #include <cstring>

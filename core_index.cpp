@@ -1,3 +1,6 @@
+// The signed index of downloadable cores: parse of one target's text into
+// CoreIndex (core_updater checks the signature first).
+
 #include "core_index.h"
 
 #include <algorithm>

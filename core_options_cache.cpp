@@ -1,3 +1,6 @@
+// What each core declared as options, kept in a cache file so settings screens
+// can list them without running the core.
+
 #include "core_options_cache.h"
 
 #include <cstdio>

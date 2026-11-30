@@ -1,3 +1,6 @@
+// Built-in controls for a frontend without its own input layer: keyboard and
+// gamepad to the RetroPad, no remapping.
+
 #include "fixed_input.h"
 
 #include <SDL3/SDL.h>

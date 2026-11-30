@@ -1,3 +1,6 @@
+// libretro's rules for games in archives (zip, 7z): whether a core takes an archive
+// whole, which entries it can load, extraction into the cache and the game's name.
+
 #include "content_archive.h"
 
 #include <cstring>

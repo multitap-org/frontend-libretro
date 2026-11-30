@@ -1,3 +1,5 @@
+// The keyboard as a core sees it: SDL keys to RETROK_*, key events and text input.
+
 #include "keyboard_input.h"
 
 #include <cstring>

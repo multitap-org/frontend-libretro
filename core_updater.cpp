@@ -1,3 +1,7 @@
+// The core downloader: a worker thread that fetches and checks the signed index
+// and the cores' zips, and the main-thread API a frontend calls and polls.
+// Where downloads are not allowed, core_updater_none.cpp stands in.
+
 #include "core_updater.h"
 
 #include <SDL3/SDL.h>
@@ -11,6 +15,10 @@
 #include "host_log.h"
 #include "net_http.h"
 #include "signature.h"
+
+// ---------------------------------------------------------------------------
+// Build facts
+// ---------------------------------------------------------------------------
 
 // The project's index signing keys, public, in hex (multitap-org/cores,
 // keys/current.public). A second "next" key goes here before the current one
@@ -45,6 +53,10 @@ const char* core_updater_key_hex(int32_t index)
     return CORE_UPDATER_KEYS[index];
 }
 
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
 static bool starts_with(const std::string& text, const char* prefix)
 {
     return text.compare(0, std::strlen(prefix), prefix) == 0;
@@ -75,7 +87,9 @@ static std::string installed_path(const CoreUpdater* updater)
     return updater->cores_dir + "/" + INSTALLED_FILE;
 }
 
-// --- Worker thread -------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Worker thread
+// ---------------------------------------------------------------------------
 
 static void worker_fail(CoreUpdaterWorker* worker, const char* format, const char* detail)
 {
@@ -263,7 +277,9 @@ static bool worker_start(CoreUpdater* updater, CoreUpdaterTask task)
     return true;
 }
 
-// --- Main thread ---------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Main thread
+// ---------------------------------------------------------------------------
 
 bool core_updater_init(CoreUpdater* updater, const char* user_agent, const char* base_url, bool allow_insecure,
                        const char* const* key_hex, int32_t key_count, const char* target,

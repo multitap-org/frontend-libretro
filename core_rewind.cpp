@@ -1,3 +1,7 @@
+// Rewind recording and the DVR: one process by design, so one file (they share
+// CoreRewind and the history's cursor). Recorder, start and stop and the work
+// around each frame come first; the DVR (moving through the history) follows.
+
 #include "core_rewind.h"
 
 #include <cstring>
@@ -35,6 +39,10 @@ bool core_rewind_recording(const CoreRewind* rewind)
                                     rewind->state == CoreRewindState::scrub ||
                                     rewind->state == CoreRewindState::snapshots);
 }
+
+// ---------------------------------------------------------------------------
+// Recorder
+// ---------------------------------------------------------------------------
 
 // The history for the current mode: the memory setting minus the state
 // buffers (the pool, the buffer's newest, the DVR's cursor, live and check
@@ -194,6 +202,10 @@ static bool begin(CoreRewind* rewind)
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// Start and stop
+// ---------------------------------------------------------------------------
+
 bool core_rewind_start(CoreRewind* rewind, LibretroHost* host, double fps)
 {
     core_rewind_stop(rewind);
@@ -260,6 +272,10 @@ static void restart_for_size(CoreRewind* rewind, size_t size)
         rewind->state = size == 0 ? CoreRewindState::unsupported : CoreRewindState::off;
     }
 }
+
+// ---------------------------------------------------------------------------
+// Around each frame
+// ---------------------------------------------------------------------------
 
 void core_rewind_before_frame(CoreRewind* rewind, const LibretroInputState* input)
 {
