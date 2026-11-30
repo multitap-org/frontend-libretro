@@ -37,12 +37,6 @@ union SDL_Event;
 // picture of each loop is shown, and the core is told (GET_FASTFORWARDING).
 constexpr double CORE_SESSION_FAST_FORWARD_BUDGET = 0.75;
 
-// A libretro pixel format as ours (the layouts are the same): RGB565,
-// 0RGB1555 as xrgb1555, anything else as xrgb8888. The one place that says
-// how a core's frame is laid out: its texture, a screenshot, a stream and a
-// guest link's card all ask here.
-FramePixelFormat core_session_pixel_format(retro_pixel_format format);
-
 // What the session's frames cost, for debug UIs and benchmarks. Times are
 // wall-clock (SDL_GetTicksNS) totals since the core started.
 struct CoreSessionStats
@@ -127,20 +121,17 @@ struct CoreSession
     char message[512] = {};           // what the last start/stop/state call did, for the UI
 };
 
+// ---------------------------------------------------------------------------
+// Lifecycle: core_session.cpp
+// ---------------------------------------------------------------------------
+
 // Allocates the host. False only if out of memory.
 bool core_session_create(CoreSession* session);
 // Stops the core and frees everything (safe after a failed create).
 void core_session_destroy(CoreSession* session, AppShell* shell);
 
-// Changes a core option at `layer` (kept in option_store; a value equal to
-// what applies below isn't written) and gives the running core the new
-// effective value. False if no store, no such option, or the layer doesn't
-// exist (no content: no folder / game layer).
-bool core_session_set_option(CoreSession* session, CoreOptionLayer layer, const char* key, const char* value);
-
-// Removes `key` from `layer` and gives the running core what applies now
-// (the layer below, or the core's default).
-bool core_session_reset_option(CoreSession* session, CoreOptionLayer layer, const char* key);
+void core_session_stop(CoreSession* session, AppShell* shell);
+bool core_session_running(const CoreSession* session);
 
 // Loads the core, then the content (nullptr or "" = none). Paths are used as
 // given (resolve "~" etc. before). A path into an archive ("a.7z#Game.sfc",
@@ -162,13 +153,25 @@ bool core_session_start(CoreSession* session, AppShell* shell, const char* core_
 // named the same way by the host.
 bool core_session_start_special(CoreSession* session, AppShell* shell, const char* core_path, const char* subsystem,
                                 const char* const* content_paths, uint32_t content_count);
-void core_session_stop(CoreSession* session, AppShell* shell);
-bool core_session_running(const CoreSession* session);
 
 // The name a subsystem start goes by (core options' game layer, lists): the
 // names of the files given (content_archive_game_name) joined with " + ",
 // "SGB + Tetris". False if none is given or it doesn't fit.
 bool core_session_special_game_name(const char* const* content_paths, uint32_t content_count, char* out, size_t out_size);
+
+// Changes a core option at `layer` (kept in option_store; a value equal to
+// what applies below isn't written) and gives the running core the new
+// effective value. False if no store, no such option, or the layer doesn't
+// exist (no content: no folder / game layer).
+bool core_session_set_option(CoreSession* session, CoreOptionLayer layer, const char* key, const char* value);
+
+// Removes `key` from `layer` and gives the running core what applies now
+// (the layer below, or the core's default).
+bool core_session_reset_option(CoreSession* session, CoreOptionLayer layer, const char* key);
+
+// ---------------------------------------------------------------------------
+// Every loop: core_session_loop.cpp
+// ---------------------------------------------------------------------------
 
 // Keyboard (to the core, see keyboard_input.h), gamepads coming and going,
 // short taps on the fixed controls, the fast forward key (hold Space).
@@ -195,6 +198,19 @@ bool core_session_fast_forwarding(const CoreSession* session);
 CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, const LibretroInputState* pointer,
                                         bool keyboard_for_joypad);
 
+// Exact timing mode: sleeps until the next frame is due. Call at the end of the loop.
+void core_session_wait(const CoreSession* session);
+
+// ---------------------------------------------------------------------------
+// The picture: core_session_video.cpp
+// ---------------------------------------------------------------------------
+
+// A libretro pixel format as ours (the layouts are the same): RGB565,
+// 0RGB1555 as xrgb1555, anything else as xrgb8888. The one place that says
+// how a core's frame is laid out: its texture, a screenshot, a stream and a
+// guest link's card all ask here.
+FramePixelFormat core_session_pixel_format(retro_pixel_format format);
+
 // Uploads the newest core frame into `texture` (outside the rendering pass;
 // call after building the UI, before app_shell_present).
 void core_session_upload_video(CoreSession* session, AppShell* shell);
@@ -205,8 +221,9 @@ void core_session_upload_video(CoreSession* session, AppShell* shell);
 // False if there's no picture or it couldn't be copied.
 bool core_session_copy_picture(CoreSession* session, AppShell* shell, VideoTexture* target);
 
-// Exact timing mode: sleeps until the next frame is due. Call at the end of the loop.
-void core_session_wait(const CoreSession* session);
+// ---------------------------------------------------------------------------
+// Savestates: core_session_states.cpp
+// ---------------------------------------------------------------------------
 
 // A savestate's thumbnail: the picture as it is shown (decided by Andrés,
 // 2026-11-14: "con el aspect ratio que estamos usando, para que no se vean
