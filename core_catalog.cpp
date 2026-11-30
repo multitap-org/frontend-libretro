@@ -353,6 +353,133 @@ static void save_cache(const CoreCatalog* catalog)
 }
 
 // ---------------------------------------------------------------------------
+// Peek marker
+// ---------------------------------------------------------------------------
+
+// Peeking loads the core's library in our process and runs its constructors
+// and retro_set_environment, so a broken core can kill the app, and the cache
+// (written after the scan) would never hear of it: every start would crash
+// again. So before each peek a marker file beside the cache says which core
+// is being peeked, and it is removed when the peek returns. A marker found at
+// the start of a scan means the app died inside that peek.
+// Same block as the cache: "[file name]\nsize=...\nmtime=...\n".
+static const char CRASH_ERROR[] = "crashed the app while it was being inspected";
+
+static bool marker_path(const CoreCatalog* catalog, char* out, size_t out_size)
+{
+    int written = std::snprintf(out, out_size, "%s.peeking", catalog->cache_path);
+    return written > 0 && static_cast<size_t>(written) < out_size;
+}
+
+// Written (flushed and renamed into place by host_fs_write_file) before the
+// peek, so it is on disk if the process dies in it. Failure is logged; the
+// peek goes on without the protection.
+static void marker_write(const CoreCatalog* catalog, const CoreCatalogEntry* entry)
+{
+    char path[LIBRETRO_PATH_MAX] = {};
+    if (!marker_path(catalog, path, sizeof(path)))
+    {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Core catalog: no room for the peek marker's path");
+        return;
+    }
+    char text[512] = {};
+    int length = std::snprintf(text, sizeof(text), "[%s]\nsize=%llu\nmtime=%lld\n", entry->file_name,
+                               static_cast<unsigned long long>(entry->size), static_cast<long long>(entry->mtime));
+    if (length > 0 && static_cast<size_t>(length) < sizeof(text))
+    {
+        host_fs_write_file(path, text, static_cast<size_t>(length));
+    }
+}
+
+static void marker_clear(const CoreCatalog* catalog)
+{
+    char path[LIBRETRO_PATH_MAX] = {};
+    if (marker_path(catalog, path, sizeof(path)))
+    {
+        host_fs_remove_file(path);
+    }
+}
+
+// If a marker was left by a peek that never returned: records that core as
+// not usable (name, size and mtime from the marker, so the scan sees it as
+// cached and does not peek it again until the file changes), saves the cache
+// right away (a second crashing core in the folder must not lose this record
+// if the app dies again before the scan ends), and removes the marker.
+static void marker_handle(CoreCatalog* catalog)
+{
+    char path[LIBRETRO_PATH_MAX] = {};
+    if (!marker_path(catalog, path, sizeof(path)) || !host_fs_exists(path))
+    {
+        return;
+    }
+    uint8_t* data = nullptr;
+    size_t size = 0;
+    bool read = host_fs_read_file(path, &data, &size);
+    CoreCatalogEntry crashed = {};
+    bool valid = false;
+    if (read)
+    {
+        const char* text = static_cast<const char*>(static_cast<const void*>(data));
+        size_t start = 0;
+        while (start < size)
+        {
+            size_t end = start;
+            while (end < size && text[end] != '\n')
+            {
+                end++;
+            }
+            char line[sizeof(crashed.file_name) + 8] = {};
+            size_t length = end - start < sizeof(line) - 1 ? end - start : sizeof(line) - 1;
+            std::memcpy(line, text + start, length);
+            start = end + 1;
+            char* equals = std::strchr(line, '=');
+            if (line[0] == '[' && length > 2 && line[length - 1] == ']')
+            {
+                line[length - 1] = '\0';
+                copy_text(crashed.file_name, sizeof(crashed.file_name), line + 1);
+                valid = true;
+            }
+            else if (equals != nullptr)
+            {
+                *equals = '\0';
+                set_field(&crashed, line, equals + 1);
+            }
+        }
+        delete[] data;
+    }
+    marker_clear(catalog);
+    if (!valid)
+    {
+        return;
+    }
+
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Core catalog: %s crashed the app while it was being inspected; not inspecting it again unless the file changes",
+                crashed.file_name);
+    crashed.info.usable = false;
+    copy_text(crashed.info.error, sizeof(crashed.info.error), CRASH_ERROR);
+
+    int32_t slot = -1;
+    for (int32_t i = 0; i < catalog->count; i++)
+    {
+        if (std::strcmp(catalog->entries[i].file_name, crashed.file_name) == 0)
+        {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0 && catalog->count < CORE_CATALOG_MAX)
+    {
+        slot = catalog->count++;
+    }
+    if (slot < 0)
+    {
+        return;
+    }
+    catalog->entries[slot] = crashed;
+    save_cache(catalog);
+}
+
+// ---------------------------------------------------------------------------
 // Scan
 // ---------------------------------------------------------------------------
 
@@ -383,6 +510,7 @@ static void info_from_running_host(const LibretroHost* host, LibretroCoreInfo* i
 void core_catalog_scan(CoreCatalog* catalog, const LibretroHost* running)
 {
     catalog->peeked_last_scan = 0;
+    marker_handle(catalog);
     int file_count = 0;
     char** names = SDL_GlobDirectory(catalog->directory, "*", 0, &file_count);
 
@@ -436,7 +564,9 @@ void core_catalog_scan(CoreCatalog* catalog, const LibretroHost* running)
         }
         else
         {
+            marker_write(catalog, entry);
             libretro_host_peek_core(path, &entry->info);
+            marker_clear(catalog);
             catalog->peeked_last_scan++;
             // The host refused: it's loaded under another spelling of its path.
             // If it's the running core, its host has the real info.

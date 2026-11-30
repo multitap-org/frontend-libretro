@@ -9,6 +9,8 @@
 #include <cstring>
 #include <string>
 
+#include <SDL3/SDL.h>
+
 #include "core_catalog.h"
 #include "core_session.h"
 #include "host_fs.h"
@@ -97,6 +99,55 @@ static void test_catalog(const char* test_core, const char* scratch)
     core_catalog_scan(catalog, nullptr);
     check(catalog->peeked_last_scan == 0, "second scan peeks nothing");
     check_test_core_subsystems(catalog, "after the second scan");
+    check(!host_fs_exists((cache + ".peeking").c_str()), "a normal scan leaves no peek marker");
+    delete catalog;
+}
+
+// A core that killed the app while it was peeked: the marker it left means
+// the next scan records it as not usable and does not load it again, until
+// the file changes.
+static void test_crash_marker(const char* scratch)
+{
+    std::string cores = std::string(scratch) + "/cores";
+    std::string cache = std::string(scratch) + "/crash_cache.cfg";
+    std::string marker = cache + ".peeking";
+    std::string copy = cores + "/test_core_libretro.so";
+
+    // The marker as the catalog writes it (SDL_Time is nanoseconds, with
+    // the sub-second part: the same call the catalog uses).
+    SDL_PathInfo info = {};
+    check(SDL_GetPathInfo(copy.c_str(), &info), "file info of the core");
+    char text[512] = {};
+    std::snprintf(text, sizeof(text), "[test_core_libretro.so]\nsize=%llu\nmtime=%lld\n",
+                  static_cast<unsigned long long>(info.size), static_cast<long long>(info.modify_time));
+    check(host_fs_write_file(marker.c_str(), text, std::strlen(text)), "write the marker");
+
+    CoreCatalog* catalog = new CoreCatalog{};
+    core_catalog_init(catalog, cores.c_str(), cache.c_str());
+    core_catalog_scan(catalog, nullptr);
+    check(catalog->peeked_last_scan == 0, "crashed core: not peeked again");
+    check(catalog->count == 1 && !catalog->entries[0].info.usable, "crashed core: not usable");
+    check(catalog->count == 1 && std::strstr(catalog->entries[0].info.error, "crashed") != nullptr,
+          "crashed core: the error says it crashed");
+    check(!host_fs_exists(marker.c_str()), "crashed core: marker removed");
+    delete catalog;
+
+    // The record is in the cache: a new run still does not peek it.
+    catalog = new CoreCatalog{};
+    core_catalog_init(catalog, cores.c_str(), cache.c_str());
+    core_catalog_scan(catalog, nullptr);
+    check(catalog->peeked_last_scan == 0, "crashed core: still not peeked on the next run");
+    check(catalog->count == 1 && !catalog->entries[0].info.usable, "crashed core: still not usable from the cache");
+    delete catalog;
+
+    // The user replaced the core: a changed file is peeked like any other.
+    check(host_fs_set_mtime(copy.c_str(), static_cast<uint64_t>(info.modify_time / 1000000000) + 100), "change the core's mtime");
+    catalog = new CoreCatalog{};
+    core_catalog_init(catalog, cores.c_str(), cache.c_str());
+    core_catalog_scan(catalog, nullptr);
+    check(catalog->peeked_last_scan == 1, "changed core: peeked again");
+    check(catalog->count == 1 && catalog->entries[0].info.usable, "changed core: usable");
+    check(!host_fs_exists(marker.c_str()), "changed core: no marker left");
     delete catalog;
 }
 
@@ -122,6 +173,7 @@ int main(int argc, char** argv)
         return 2;
     }
     test_catalog(argv[1], argv[2]);
+    test_crash_marker(argv[2]);
     test_special_game_name();
     if (g_failures == 0)
     {

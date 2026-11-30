@@ -15,6 +15,13 @@
 //   mtime=1762955160000000000
 //   name=Snes9x
 //   ...
+//
+// Peeking runs the core's code in our process, so a core can crash the app.
+// Before each peek a marker file (the cache's path + ".peeking", one block
+// like the cache's) names the core, and it is removed when the peek returns.
+// The next scan that finds one records that core as not usable ("crashed the
+// app while it was being inspected") and does not peek it again until its
+// file changes.
 
 #include <cstdint>
 
