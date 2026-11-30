@@ -1,3 +1,7 @@
+// The cores installed in a folder: what each one says about itself, kept in a cache
+// file (read, written, and the marker that keeps a crashing core from being
+// peeked again) and the scan of the folder that fills the catalog.
+
 #include "core_catalog.h"
 
 #include <cstdio>
@@ -11,54 +15,12 @@
 #include "host_fs.h"
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Text
 // ---------------------------------------------------------------------------
-
-static bool ends_with(const char* text, const char* suffix)
-{
-    size_t text_length = std::strlen(text);
-    size_t suffix_length = std::strlen(suffix);
-    return text_length >= suffix_length && std::strcmp(text + text_length - suffix_length, suffix) == 0;
-}
-
-static bool is_core_file(const char* name)
-{
-    return ends_with(name, ".so") || ends_with(name, ".dll") || ends_with(name, ".dylib");
-}
 
 static void copy_text(char* destination, size_t size, const char* source)
 {
     std::snprintf(destination, size, "%s", source != nullptr ? source : "");
-}
-
-bool core_catalog_path(const CoreCatalog* catalog, const CoreCatalogEntry* entry, char* out, size_t out_size)
-{
-    int written = std::snprintf(out, out_size, "%s/%s", catalog->directory, entry->file_name);
-    return written > 0 && static_cast<size_t>(written) < out_size;
-}
-
-// Usable cores first, by name (ignoring case), then the rest by file name.
-static int compare_entries(const CoreCatalogEntry* x, const CoreCatalogEntry* y)
-{
-    if (x->info.usable != y->info.usable)
-    {
-        return x->info.usable ? -1 : 1;
-    }
-    int by_name = x->info.usable ? SDL_strcasecmp(x->info.name, y->info.name) : 0;
-    return by_name != 0 ? by_name : std::strcmp(x->file_name, y->file_name);
-}
-
-// Insertion sort, not qsort: an entry holds std::vectors (the subsystems),
-// which qsort's byte copies must not move. At most CORE_CATALOG_MAX entries.
-static void sort_entries(CoreCatalogEntry* entries, int32_t count)
-{
-    for (int32_t i = 1; i < count; i++)
-    {
-        for (int32_t j = i; j > 0 && compare_entries(&entries[j], &entries[j - 1]) < 0; j--)
-        {
-            std::swap(entries[j], entries[j - 1]);
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -483,11 +445,40 @@ static void marker_handle(CoreCatalog* catalog)
 // Scan
 // ---------------------------------------------------------------------------
 
-void core_catalog_init(CoreCatalog* catalog, const char* directory, const char* cache_path)
+static bool ends_with(const char* text, const char* suffix)
 {
-    copy_text(catalog->directory, sizeof(catalog->directory), directory);
-    copy_text(catalog->cache_path, sizeof(catalog->cache_path), cache_path);
-    load_cache(catalog);
+    size_t text_length = std::strlen(text);
+    size_t suffix_length = std::strlen(suffix);
+    return text_length >= suffix_length && std::strcmp(text + text_length - suffix_length, suffix) == 0;
+}
+
+static bool is_core_file(const char* name)
+{
+    return ends_with(name, ".so") || ends_with(name, ".dll") || ends_with(name, ".dylib");
+}
+
+// Usable cores first, by name (ignoring case), then the rest by file name.
+static int compare_entries(const CoreCatalogEntry* x, const CoreCatalogEntry* y)
+{
+    if (x->info.usable != y->info.usable)
+    {
+        return x->info.usable ? -1 : 1;
+    }
+    int by_name = x->info.usable ? SDL_strcasecmp(x->info.name, y->info.name) : 0;
+    return by_name != 0 ? by_name : std::strcmp(x->file_name, y->file_name);
+}
+
+// Insertion sort, not qsort: an entry holds std::vectors (the subsystems),
+// which qsort's byte copies must not move. At most CORE_CATALOG_MAX entries.
+static void sort_entries(CoreCatalogEntry* entries, int32_t count)
+{
+    for (int32_t i = 1; i < count; i++)
+    {
+        for (int32_t j = i; j > 0 && compare_entries(&entries[j], &entries[j - 1]) < 0; j--)
+        {
+            std::swap(entries[j], entries[j - 1]);
+        }
+    }
 }
 
 // The running core's info, from its host (it can't be peeked: same library).
@@ -505,6 +496,13 @@ static void info_from_running_host(const LibretroHost* host, LibretroCoreInfo* i
     info->options_api = host->options.api_used;
     info->api_version = RETRO_API_VERSION;
     info->subsystems = host->subsystems;
+}
+
+void core_catalog_init(CoreCatalog* catalog, const char* directory, const char* cache_path)
+{
+    copy_text(catalog->directory, sizeof(catalog->directory), directory);
+    copy_text(catalog->cache_path, sizeof(catalog->cache_path), cache_path);
+    load_cache(catalog);
 }
 
 void core_catalog_scan(CoreCatalog* catalog, const LibretroHost* running)
@@ -603,6 +601,12 @@ void core_catalog_scan(CoreCatalog* catalog, const LibretroHost* running)
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Core catalog: %d cores, %d peeked, cache written to %s",
                     catalog->count, catalog->peeked_last_scan, catalog->cache_path);
     }
+}
+
+bool core_catalog_path(const CoreCatalog* catalog, const CoreCatalogEntry* entry, char* out, size_t out_size)
+{
+    int written = std::snprintf(out, out_size, "%s/%s", catalog->directory, entry->file_name);
+    return written > 0 && static_cast<size_t>(written) < out_size;
 }
 
 void core_catalog_refresh(CoreCatalog* catalog, const LibretroHost* running)
