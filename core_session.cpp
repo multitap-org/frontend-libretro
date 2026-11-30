@@ -1,4 +1,5 @@
 #include "core_session.h"
+#include "core_session_internal.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -12,8 +13,7 @@
 #include "host_fs.h"
 #include "host_log.h"
 
-static void set_message(CoreSession* session, const char* format, ...) HOST_PRINTF_FORMAT(2, 3);
-static void set_message(CoreSession* session, const char* format, ...)
+void core_session_set_message(CoreSession* session, const char* format, ...)
 {
     va_list args;
     va_start(args, format);
@@ -26,7 +26,7 @@ static void set_message(CoreSession* session, const char* format, ...)
 // Video texture
 // ---------------------------------------------------------------------------
 
-static void destroy_texture(CoreSession* session, AppShell* shell)
+void core_session_destroy_texture(CoreSession* session, AppShell* shell)
 {
     video_texture_destroy(&session->texture, shell);   // waits for the GPU: it may still be drawing it
     session->uploaded_serial = 0;
@@ -46,7 +46,7 @@ FramePixelFormat core_session_pixel_format(retro_pixel_format format)
 // is) or convert them to XRGB8888 (the software fallback): native when this
 // GPU takes all three formats. MULTITAP_CONVERT_PIXELS=1 forces the fallback
 // (to test it, or compare the two).
-static bool use_native_pixel_formats(const AppShell* shell)
+bool core_session_use_native_pixel_formats(const AppShell* shell)
 {
     const char* force = SDL_getenv("MULTITAP_CONVERT_PIXELS");
     if (force != nullptr && std::strcmp(force, "1") == 0)
@@ -60,7 +60,7 @@ static bool use_native_pixel_formats(const AppShell* shell)
 
 // The texture format the host's frames come in: the core's format when the
 // host keeps it native, XRGB8888 when it converts.
-static FramePixelFormat frame_texture_format(const LibretroHost* host)
+FramePixelFormat core_session_frame_texture_format(const LibretroHost* host)
 {
     return host->native_pixel_formats ? core_session_pixel_format(host->pixel_format) : FramePixelFormat::xrgb8888;
 }
@@ -68,8 +68,8 @@ static FramePixelFormat frame_texture_format(const LibretroHost* host)
 // Makes sure the texture can hold width x height in `format`. Recreating it
 // waits for the GPU, so it's sized to the core's maximum geometry up front
 // (and the format only changes if the core changes its pixel format).
-static bool ensure_texture(CoreSession* session, AppShell* shell, uint32_t width, uint32_t height,
-                           FramePixelFormat format)
+bool core_session_ensure_texture(CoreSession* session, AppShell* shell, uint32_t width, uint32_t height,
+                                 FramePixelFormat format)
 {
     VideoTexture* texture = &session->texture;
     if (video_texture_created(texture) && width <= texture->capacity_width && height <= texture->capacity_height &&
@@ -80,11 +80,11 @@ static bool ensure_texture(CoreSession* session, AppShell* shell, uint32_t width
     uint32_t new_width = width > texture->capacity_width ? width : texture->capacity_width;
     uint32_t new_height = height > texture->capacity_height ? height : texture->capacity_height;
 
-    destroy_texture(session, shell);
+    core_session_destroy_texture(session, shell);
     // Opaque: a core's picture has no alpha (native frames leave those bits unused).
     if (!video_texture_create(texture, shell, new_width, new_height, format, true))
     {
-        set_message(session, "Could not create a %ux%u texture for the core's video", new_width, new_height);
+        core_session_set_message(session, "Could not create a %ux%u texture for the core's video", new_width, new_height);
         return false;
     }
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Core video texture: %ux%u, %s", new_width, new_height,
@@ -100,7 +100,7 @@ void core_session_upload_video(CoreSession* session, AppShell* shell)
         return;
     }
     // A frame in another format than the texture (the core changed it) waits
-    // for run_frame's ensure_texture.
+    // for run_frame's core_session_ensure_texture.
     if (video->bytes_per_pixel != session->texture.bytes_per_pixel ||
         (session->host->native_pixel_formats ? core_session_pixel_format(video->format) : FramePixelFormat::xrgb8888) !=
             session->texture.format)
@@ -127,7 +127,7 @@ bool core_session_copy_picture(CoreSession* session, AppShell* shell, VideoTextu
     {
         return false;
     }
-    FramePixelFormat format = frame_texture_format(session->host);
+    FramePixelFormat format = core_session_frame_texture_format(session->host);
     if (video->bytes_per_pixel != (format == FramePixelFormat::xrgb8888 ? 4u : 2u))
     {
         return false;   // the core just changed its format: run_frame catches up first
@@ -195,7 +195,7 @@ void core_session_stop(CoreSession* session, AppShell* shell)
     {
         core_rewind_stop(session->rewind);
     }
-    destroy_texture(session, shell);
+    core_session_destroy_texture(session, shell);
     audio_output_destroy(&session->audio);
     libretro_host_unload_core(session->host);   // writes save RAM first
     session->paused = false;
@@ -234,7 +234,7 @@ static void folder_name(const char* content_path, char* out, size_t out_size)
 }
 
 // The running core declared (or re-declared) its options: cache them.
-static void cache_options(CoreSession* session)
+void core_session_cache_options(CoreSession* session)
 {
     if (session->option_cache == nullptr || session->host->options.serial == session->options_serial)
     {
@@ -308,12 +308,12 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     config.system_directory = session->system_directory;
     config.saved_options = saved.data();
     config.saved_option_count = static_cast<uint32_t>(saved.size());
-    config.native_pixel_formats = use_native_pixel_formats(shell);
+    config.native_pixel_formats = core_session_use_native_pixel_formats(shell);
     // Cores that can make any rate (SameBoy) make the device's: no resampling.
     config.target_sample_rate = static_cast<uint32_t>(audio_output_device_rate(&session->audio_config));
     if (!libretro_host_load_core(session->host, core_path, &config))
     {
-        set_message(session, "Could not load the core %s (see the log)", core_path);
+        core_session_set_message(session, "Could not load the core %s (see the log)", core_path);
         return false;
     }
     if (!saved.empty())
@@ -322,7 +322,7 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
                     static_cast<unsigned>(saved.size()));
     }
     session->options_serial = 0;
-    cache_options(session);   // declared in retro_set_environment
+    core_session_cache_options(session);   // declared in retro_set_environment
     return true;
 }
 
@@ -339,7 +339,7 @@ static bool finish_start(CoreSession* session, AppShell* shell)
         width = 640;
         height = 480;
     }
-    if (!ensure_texture(session, shell, width, height, frame_texture_format(session->host)))
+    if (!core_session_ensure_texture(session, shell, width, height, core_session_frame_texture_format(session->host)))
     {
         libretro_host_unload_core(session->host);
         return false;
@@ -349,7 +349,7 @@ static bool finish_start(CoreSession* session, AppShell* shell)
     audio_output_create(&session->audio, session->host->av_info.timing.sample_rate, &session->audio_config);
 
     const char* name = session->host->system_info.library_name;
-    set_message(session, "Running %s", name != nullptr ? name : "core");
+    core_session_set_message(session, "Running %s", name != nullptr ? name : "core");
     return true;
 }
 
@@ -358,7 +358,7 @@ bool core_session_start(CoreSession* session, AppShell* shell, const char* core_
     core_session_stop(session, shell);
     if (core_path == nullptr || core_path[0] == '\0')
     {
-        set_message(session, "Choose a core first");
+        core_session_set_message(session, "Choose a core first");
         return false;
     }
 
@@ -368,7 +368,7 @@ bool core_session_start(CoreSession* session, AppShell* shell, const char* core_
     std::string load_path;
     if (content != nullptr && !content_archive_resolve(content, session->cache_directory, &load_path))
     {
-        set_message(session, "Could not extract %s (see the log)", content);
+        core_session_set_message(session, "Could not extract %s (see the log)", content);
         return false;
     }
 
@@ -384,7 +384,7 @@ bool core_session_start(CoreSession* session, AppShell* shell, const char* core_
 
     if (!libretro_host_load_game(session->host, content != nullptr ? load_path.c_str() : nullptr))
     {
-        set_message(session, "The core could not start%s (see the log)", content != nullptr ? " this content" : " without content");
+        core_session_set_message(session, "The core could not start%s (see the log)", content != nullptr ? " this content" : " without content");
         libretro_host_unload_core(session->host);
         return false;
     }
@@ -428,12 +428,12 @@ bool core_session_start_special(CoreSession* session, AppShell* shell, const cha
     core_session_stop(session, shell);
     if (core_path == nullptr || core_path[0] == '\0')
     {
-        set_message(session, "Choose a core first");
+        core_session_set_message(session, "Choose a core first");
         return false;
     }
     if (content_count == 0 || content_count > LIBRETRO_SUBSYSTEM_ROMS_MAX)
     {
-        set_message(session, "%s: no content files", subsystem != nullptr ? subsystem : "Subsystem");
+        core_session_set_message(session, "%s: no content files", subsystem != nullptr ? subsystem : "Subsystem");
         return false;
     }
 
@@ -451,7 +451,7 @@ bool core_session_start_special(CoreSession* session, AppShell* shell, const cha
         }
         if (!content_archive_resolve(content, session->cache_directory, &load_paths[i]))
         {
-            set_message(session, "Could not extract %s (see the log)", content);
+            core_session_set_message(session, "Could not extract %s (see the log)", content);
             return false;
         }
         paths[i] = load_paths[i].c_str();
@@ -469,7 +469,7 @@ bool core_session_start_special(CoreSession* session, AppShell* shell, const cha
 
     if (!libretro_host_load_game_special(session->host, subsystem, paths.data(), content_count))
     {
-        set_message(session, "The core could not start %s with these files (see the log)",
+        core_session_set_message(session, "The core could not start %s with these files (see the log)",
                     subsystem != nullptr ? subsystem : "the subsystem");
         libretro_host_unload_core(session->host);
         return false;
@@ -610,7 +610,7 @@ static CoreSessionFrame run_dvr_frame(CoreSession* session, AppShell* shell)
     const LibretroVideoFrame* video = &session->host->video;
     if (video->width > 0 && video->height > 0)
     {
-        ensure_texture(session, shell, video->width, video->height, frame_texture_format(session->host));
+        core_session_ensure_texture(session, shell, video->width, video->height, core_session_frame_texture_format(session->host));
     }
     return CoreSessionFrame::ran;
 }
@@ -709,7 +709,7 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
         if (session->host->shutdown_requested)
         {
             core_session_stop(session, shell);
-            set_message(session, "The core asked to shut down (RETRO_ENVIRONMENT_SHUTDOWN)");
+            core_session_set_message(session, "The core asked to shut down (RETRO_ENVIRONMENT_SHUTDOWN)");
             return CoreSessionFrame::shut_down;
         }
 
@@ -734,13 +734,13 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
         audio_output_clear(&session->audio);
     }
 
-    cache_options(session);   // a core may declare its options again at runtime
+    core_session_cache_options(session);   // a core may declare its options again at runtime
 
     // A core may grow its image at runtime (SET_SYSTEM_AV_INFO).
     const LibretroVideoFrame* video = &session->host->video;
     if (video->width > 0 && video->height > 0)
     {
-        ensure_texture(session, shell, video->width, video->height, frame_texture_format(session->host));
+        core_session_ensure_texture(session, shell, video->width, video->height, core_session_frame_texture_format(session->host));
     }
     return CoreSessionFrame::ran;
 }
@@ -756,7 +756,7 @@ void core_session_wait(const CoreSession* session)
 
 // The core's last frame, cropped and scaled (or not: native) as in
 // StateThumbnail, as a PNG.
-static bool save_thumbnail(const LibretroVideoFrame* video, const StateThumbnail* thumbnail, const char* path)
+bool core_session_write_thumbnail(const LibretroVideoFrame* video, const StateThumbnail* thumbnail, const char* path)
 {
     if (thumbnail == nullptr || thumbnail->width == 0 || thumbnail->height == 0 || video->pixels == nullptr ||
         video->width == 0 || video->height == 0)
@@ -839,19 +839,19 @@ bool core_session_save_state(CoreSession* session, const StateThumbnail* thumbna
     }
     if (!libretro_host_save_state(session->host, session->state_slot))
     {
-        set_message(session, "Could not save state slot %u (see the log)", session->state_slot);
+        core_session_set_message(session, "Could not save state slot %u (see the log)", session->state_slot);
         return false;
     }
     char path[LIBRETRO_PATH_MAX + 8] = {};
     if (libretro_host_state_path(session->host, session->state_slot, path, LIBRETRO_PATH_MAX))
     {
         std::strncat(path, ".png", sizeof(path) - std::strlen(path) - 1);
-        if (!save_thumbnail(&session->host->video, thumbnail, path))
+        if (!core_session_write_thumbnail(&session->host->video, thumbnail, path))
         {
             SDL_RemovePath(path);   // never another state's picture
         }
     }
-    set_message(session, "Saved state slot %u", session->state_slot);
+    core_session_set_message(session, "Saved state slot %u", session->state_slot);
     return true;
 }
 
@@ -861,7 +861,7 @@ bool core_session_save_picture(const CoreSession* session, const StateThumbnail*
     {
         return false;
     }
-    return save_thumbnail(&session->host->video, thumbnail, path);
+    return core_session_write_thumbnail(&session->host->video, thumbnail, path);
 }
 
 bool core_session_slot_info(const CoreSession* session, uint32_t slot, StateSlotInfo* info)
@@ -891,12 +891,12 @@ bool core_session_load_state(CoreSession* session)
     }
     if (!libretro_host_load_state(session->host, session->state_slot))
     {
-        set_message(session, "Could not load state slot %u (see the log)", session->state_slot);
+        core_session_set_message(session, "Could not load state slot %u (see the log)", session->state_slot);
         return false;
     }
     // What was queued belongs to the time before the load.
     audio_output_clear(&session->audio);
-    set_message(session, "Loaded state slot %u", session->state_slot);
+    core_session_set_message(session, "Loaded state slot %u", session->state_slot);
     return true;
 }
 
