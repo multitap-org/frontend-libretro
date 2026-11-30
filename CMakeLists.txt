@@ -18,6 +18,10 @@ endif()
 
 add_library(frontend_libretro STATIC
     core_session.cpp
+    core_session_loop.cpp
+    core_session_video.cpp
+    core_session_states.cpp
+    core_session_thumbnail.cpp
     core_rewind.cpp
     core_catalog.cpp
     keyboard_input.cpp
