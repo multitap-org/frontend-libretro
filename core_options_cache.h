@@ -54,6 +54,3 @@ void core_options_cache_cores(const CoreOptionsCache* cache, std::vector<std::st
 
 // `core`'s options, in the order it declared them (empty if never cached).
 void core_options_cache_get(const CoreOptionsCache* cache, const char* core, std::vector<CachedCoreOption>* options);
-
-// False if `core` never declared `key` (as far as the cache knows).
-bool core_options_cache_has(const CoreOptionsCache* cache, const char* core, const char* key);

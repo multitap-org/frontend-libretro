@@ -77,8 +77,6 @@ int main()
     std::vector<std::string> cores;
     core_options_cache_cores(&cache, &cores);
     check(cores.size() == 2, "both cores listed");
-    check(core_options_cache_has(&cache, "snes9x", "snes9x_overclock"), "has a declared key");
-    check(!core_options_cache_has(&cache, "snes9x", "snes9x_gone"), "doesn't have an undeclared one");
 
     // Fewer options now: the core's entries are replaced, mgba's kept.
     DEFINITIONS[1] = DEFINITIONS[3];

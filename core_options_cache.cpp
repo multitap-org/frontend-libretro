@@ -234,9 +234,3 @@ void core_options_cache_get(const CoreOptionsCache* cache, const char* core, std
         options->push_back(option);
     }
 }
-
-bool core_options_cache_has(const CoreOptionsCache* cache, const char* core, const char* key)
-{
-    std::string name = std::string(core) + "/" + key;
-    return settings_file_find_section(&cache->file, name.c_str()) >= 0;
-}
