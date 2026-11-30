@@ -44,7 +44,6 @@ struct CoreIndexEntry
     std::string sha256;           // of the zip
     int64_t     size = 0;         // of the zip
     std::string library_sha256;   // of the library inside
-    int64_t     library_size = 0;
     std::string source_url;       // the exact source (GPL source offer)
 };
 

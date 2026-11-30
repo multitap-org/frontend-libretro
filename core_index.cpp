@@ -132,7 +132,6 @@ bool core_index_parse(CoreIndex* index, const char* text, size_t size, const cha
         entry.sha256         = value_of(&file, section, "sha256");
         entry.size           = to_size(value_of(&file, section, "size"));
         entry.library_sha256 = value_of(&file, section, "library_sha256");
-        entry.library_size   = to_size(value_of(&file, section, "library_size"));
         entry.source_url     = value_of(&file, section, "source_url");
 
         if (entry.name.empty() || entry.url.empty() || entry.commit.empty() || entry.size <= 0 ||
