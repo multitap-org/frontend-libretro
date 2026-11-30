@@ -4,11 +4,16 @@
 #include "core_session_internal.h"
 
 #include <cstdio>
-#include <cstring>
 
 #include <SDL3/SDL.h>
 
 #include "host_fs.h"
+
+// A state file's thumbnail: the state's path + ".png".
+static void thumbnail_path(const char* state_path, char* out, size_t out_size)
+{
+    std::snprintf(out, out_size, "%s.png", state_path);
+}
 
 bool core_session_save_state(CoreSession* session, const StateThumbnail* thumbnail)
 {
@@ -21,10 +26,11 @@ bool core_session_save_state(CoreSession* session, const StateThumbnail* thumbna
         core_session_set_message(session, "Could not save state slot %u (see the log)", session->state_slot);
         return false;
     }
-    char path[LIBRETRO_PATH_MAX + 8] = {};
-    if (libretro_host_state_path(session->host, session->state_slot, path, LIBRETRO_PATH_MAX))
+    char state_path[LIBRETRO_PATH_MAX] = {};
+    if (libretro_host_state_path(session->host, session->state_slot, state_path, sizeof(state_path)))
     {
-        std::strncat(path, ".png", sizeof(path) - std::strlen(path) - 1);
+        char path[LIBRETRO_PATH_MAX + 8] = {};
+        thumbnail_path(state_path, path, sizeof(path));
         if (!core_session_write_thumbnail(&session->host->video, thumbnail, path))
         {
             SDL_RemovePath(path);   // never another state's picture
@@ -56,7 +62,7 @@ bool core_session_slot_info(const CoreSession* session, uint32_t slot, StateSlot
     {
         info->used = true;
         info->modified = path_info.modify_time;
-        std::snprintf(info->thumbnail_path, sizeof(info->thumbnail_path), "%s.png", path);
+        thumbnail_path(path, info->thumbnail_path, sizeof(info->thumbnail_path));
         info->has_thumbnail = host_fs_exists(info->thumbnail_path);
     }
     return true;
