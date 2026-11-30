@@ -62,6 +62,3 @@ const char* core_index_build_target();
 // isn't a plain file name, or for another target are logged and skipped.
 // False (logged) if the index is for another target than `target`.
 bool core_index_parse(CoreIndex* index, const char* text, size_t size, const char* target);
-
-// Finds the entry installed as `file`, or -1.
-int32_t core_index_find_file(const CoreIndex* index, const char* file);

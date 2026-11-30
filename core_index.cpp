@@ -92,6 +92,19 @@ static bool entry_name_less(const CoreIndexEntry& a, const CoreIndexEntry& b)
     return a.name < b.name;
 }
 
+// Finds the entry installed as `file`, or -1.
+static int32_t core_index_find_file(const CoreIndex* index, const char* file)
+{
+    for (size_t i = 0; i < index->entries.size(); i++)
+    {
+        if (index->entries[i].file == file)
+        {
+            return static_cast<int32_t>(i);
+        }
+    }
+    return -1;
+}
+
 bool core_index_parse(CoreIndex* index, const char* text, size_t size, const char* target)
 {
     *index = {};
@@ -149,16 +162,4 @@ bool core_index_parse(CoreIndex* index, const char* text, size_t size, const cha
     }
     std::sort(index->entries.begin(), index->entries.end(), entry_name_less);
     return true;
-}
-
-int32_t core_index_find_file(const CoreIndex* index, const char* file)
-{
-    for (size_t i = 0; i < index->entries.size(); i++)
-    {
-        if (index->entries[i].file == file)
-        {
-            return static_cast<int32_t>(i);
-        }
-    }
-    return -1;
 }
