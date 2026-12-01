@@ -70,10 +70,17 @@ static void add_entry(SettingsFileSection* section, const char* key, const std::
     section->entries.push_back(entry);
 }
 
-// The section for one option, or false if its values can't be stored as they are.
+// The section for one option, or false if its key or values can't be stored
+// as they are. The key is part of the section's name, so a line break in it
+// would start other lines or sections in the file, and outer blanks would
+// never read back.
 static bool build_section(const char* core, const LibretroOptions* options, const LibretroOption* option,
                           SettingsFileSection* section)
 {
+    if (option->key == nullptr || option->key[0] == '\0' || option->key != flat(option->key))
+    {
+        return false;
+    }
     section->name = std::string(core) + "/" + option->key;
     section->entries.clear();
     add_entry(section, "label", flat(option->label != nullptr ? option->label : option->key));

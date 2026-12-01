@@ -30,6 +30,9 @@ static retro_core_option_v2_definition DEFINITIONS[] = {
     {"snes9x_overclock", "SuperFX Overclock", nullptr, nullptr, nullptr, nullptr,
      {{"1x", nullptr}, {"2x", nullptr}, {nullptr, nullptr}}, "1x"},
     {"snes9x_bad", "Bad", nullptr, nullptr, nullptr, nullptr, {{" spaced", nullptr}, {nullptr, nullptr}}, " spaced"},
+    // A key that would start other lines or sections in the file, and one with outer blanks.
+    {"evil\n[other]", "Evil", nullptr, nullptr, nullptr, nullptr, {{"a", nullptr}, {nullptr, nullptr}}, "a"},
+    {" blank_key", "Blank", nullptr, nullptr, nullptr, nullptr, {{"a", nullptr}, {nullptr, nullptr}}, "a"},
     {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, {{nullptr, nullptr}}, nullptr},
 };
 
@@ -47,7 +50,7 @@ int main()
 
     std::vector<CachedCoreOption> cached;
     core_options_cache_get(&cache, "snes9x", &cached);
-    check(cached.size() == 2, "two options cached (the one with unstorable values skipped)");
+    check(cached.size() == 2, "two options cached (unstorable values, keys with a line break or blanks skipped)");
     if (cached.size() == 2)
     {
         const CachedCoreOption* region = &cached[0];

@@ -63,6 +63,13 @@ static void test_layers()
           "no game layer without content");
     check(core_options_store_get(&store, "mgba_palette", nullptr) == nullptr, "the folder's value is not for other content");
     check(!core_options_store_set_context(&store, "bad/name", "", ""), "a core name with '/' is refused");
+
+    // A game name the file can't hold as it is (outer blanks, a line break)
+    // still saves: the section name is the cleaned text.
+    core_options_store_set_context(&store, "mgba", "Folder \n", " Tetris\nDX ");
+    check(core_options_store_set(&store, CoreOptionLayer::game, "mgba_palette", "blue", "green"),
+          "a game name with blanks and a line break saves");
+    check(settings_file_get(&store.file, "mgba/game:Tetris DX", "mgba_palette") != nullptr, "under the cleaned name");
 }
 
 static void test_effective_and_manager()

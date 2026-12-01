@@ -36,12 +36,23 @@ static CoreType type_of(const std::string& value)
     return CoreType::experimental;
 }
 
-// A name a core may be installed under: no folders, no "..", nothing hidden.
-// The index is signed, but a mistake in it must still never write outside
-// the cores folder.
+static bool ends_with(const std::string& text, const char* suffix)
+{
+    size_t length = std::strlen(suffix);
+    return text.size() > length && text.compare(text.size() - length, length, suffix) == 0;
+}
+
+// A name a core may be installed under: no folders, no "..", nothing hidden,
+// and a shared library's extension (so never the updater's own record file,
+// installed.cfg, or a zip). The index is signed, but a mistake in it must
+// still never write outside the cores folder or over a file that isn't a core.
 static bool plain_file_name(const std::string& name)
 {
     if (name.empty() || name[0] == '.')
+    {
+        return false;
+    }
+    if (!ends_with(name, ".so") && !ends_with(name, ".dll") && !ends_with(name, ".dylib"))
     {
         return false;
     }

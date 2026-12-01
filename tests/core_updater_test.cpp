@@ -192,6 +192,23 @@ int main(int argc, char** argv)
               typed.entries[1].type == CoreType::experimental,
           "legacy, and an unknown type hidden as experimental");
 
+    // A core's file name must be a library: not the updater's record, not a zip.
+    CoreIndex names;
+    const char* names_text =
+        "release=x\ntarget=test-target\n"
+        "[test-target/a]\nname=A\nfile=installed.cfg\ncommit=c\nurl=a.zip\nsize=1\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "library_sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "[test-target/b]\nname=B\nfile=b.zip\ncommit=c\nurl=b.zip\nsize=1\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "library_sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "[test-target/c]\nname=C\nfile=c_libretro.dll\ncommit=c\nurl=c.zip\nsize=1\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "library_sha256=0000000000000000000000000000000000000000000000000000000000000000\n";
+    core_index_parse(&names, names_text, std::strlen(names_text), "test-target");
+    check(names.entries.size() == 1 && names.entries[0].file == "c_libretro.dll",
+          "installed.cfg and a .zip are not core file names");
+
     // Wrong target.
     CoreIndex index;
     const char* text = "release=x\ntarget=linux-x86_64\n";

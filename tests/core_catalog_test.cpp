@@ -101,6 +101,29 @@ static void test_catalog(const char* test_core, const char* scratch)
     check_test_core_subsystems(catalog, "after the second scan");
     check(!host_fs_exists((cache + ".peeking").c_str()), "a normal scan leaves no peek marker");
     delete catalog;
+
+    // A hand-edited cache can't steer a save file out of the saves folder:
+    // a memory extension with a path separator is dropped, like when a core
+    // declares one.
+    uint8_t* text = nullptr;
+    size_t text_size = 0;
+    check(host_fs_read_file(cache.c_str(), &text, &text_size), "read the cache");
+    std::string edited(reinterpret_cast<const char*>(text), text_size);
+    delete[] text;
+    size_t at = edited.find(" sava\n");
+    check(at != std::string::npos, "the cache lists the first memory extension");
+    if (at != std::string::npos)
+    {
+        edited.replace(at, 6, " ../../sava\n");
+        check(host_fs_write_file(cache.c_str(), edited.data(), edited.size()), "write the edited cache");
+        catalog = new CoreCatalog{};
+        core_catalog_init(catalog, cores.c_str(), cache.c_str());
+        const LibretroSubsystem* link = catalog->count == 1 ? libretro_subsystem_find(&catalog->entries[0].info.subsystems, "testlink")
+                                                            : nullptr;
+        check(link != nullptr && link->roms.size() == 2 && link->roms[0].memory_count == 0 && link->roms[1].memory_count == 1,
+              "a cached memory extension with '/' is dropped, the others stay");
+        delete catalog;
+    }
 }
 
 // A core that killed the app while it was peeked: the marker it left means

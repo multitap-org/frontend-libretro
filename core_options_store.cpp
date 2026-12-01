@@ -24,6 +24,24 @@ bool core_options_store_save(CoreOptionsStore* store, const char* path)
     return true;
 }
 
+// A folder or game name as part of a section name: the file can't hold line
+// breaks, and outer blanks never read back (settings_file_set would refuse
+// every save of that game).
+static std::string section_text(const char* name)
+{
+    std::string text = name;
+    for (size_t i = 0; i < text.size(); i++)
+    {
+        if (text[i] == '\n' || text[i] == '\r' || text[i] == '\t')
+        {
+            text[i] = ' ';
+        }
+    }
+    size_t start = text.find_first_not_of(' ');
+    size_t end = text.find_last_not_of(' ');
+    return start == std::string::npos ? std::string() : text.substr(start, end - start + 1);
+}
+
 bool core_options_store_set_context(CoreOptionsStore* store, const char* core, const char* folder, const char* game)
 {
     store->core_section.clear();
@@ -39,13 +57,15 @@ bool core_options_store_set_context(CoreOptionsStore* store, const char* core, c
         return false;
     }
     store->core_section = core;
-    if (folder != nullptr && folder[0] != '\0')
+    std::string folder_text = folder != nullptr ? section_text(folder) : std::string();
+    std::string game_text = game != nullptr ? section_text(game) : std::string();
+    if (!folder_text.empty())
     {
-        store->directory_section = store->core_section + "/dir:" + folder;
+        store->directory_section = store->core_section + "/dir:" + folder_text;
     }
-    if (game != nullptr && game[0] != '\0')
+    if (!game_text.empty())
     {
-        store->game_section = store->core_section + "/game:" + game;
+        store->game_section = store->core_section + "/game:" + game_text;
     }
     return true;
 }

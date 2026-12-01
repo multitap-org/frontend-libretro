@@ -102,9 +102,11 @@ static void set_subsystem_field(LibretroCoreInfo* info, const char* key, const c
             LibretroSubsystemMemory* memory = &rom->memory[rom->memory_count];
             char* end = nullptr;
             memory->type = static_cast<unsigned>(std::strtoul(value, &end, 16));
-            if (end != value && *end == ' ' && end[1] != '\0')
+            // The same rules as when a core declares it: the extension is part
+            // of a save file's name, so a hand-edited cache can't steer a
+            // save out of the saves folder.
+            if (end != value && *end == ' ' && libretro_subsystem_copy_memory_extension(memory->extension, end + 1))
             {
-                copy_text(memory->extension, sizeof(memory->extension), end + 1);
                 rom->memory_count++;
             }
         }
