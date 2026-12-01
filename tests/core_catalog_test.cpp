@@ -1,8 +1,10 @@
 // Checks core_catalog: a core's subsystems come from peeking it, survive the
 // cache file (read back without peeking again), and a cache from an older
-// format is ignored. Also core_session_special_game_name.
+// format is ignored. Each unusable file's reason code (error_code) survives
+// the cache, and a cache from before error_code= still loads. Also
+// core_session_special_game_name.
 //
-// Usage: frontend_core_catalog_test <host-libretro's test core> <scratch folder>
+// Usage: frontend_core_catalog_test <host-libretro's test core> <its core missing a symbol> <scratch folder>
 // Exit code 0 = all checks passed. Each failure is printed.
 
 #include <cstdio>
@@ -90,6 +92,7 @@ static void test_catalog(const char* test_core, const char* scratch)
     core_catalog_scan(catalog, nullptr);
     check(catalog->peeked_last_scan == 1, "first scan peeks the core");
     check_test_core_subsystems(catalog, "peeked");
+    check(catalog->count == 1 && catalog->entries[0].info.error_code == LibretroCoreError::none, "a usable core's code is none");
     delete catalog;
 
     // A new catalog reads the cache: same subsystems, nothing peeked.
@@ -152,6 +155,8 @@ static void test_crash_marker(const char* scratch)
     check(catalog->count == 1 && !catalog->entries[0].info.usable, "crashed core: not usable");
     check(catalog->count == 1 && std::strstr(catalog->entries[0].info.error, "crashed") != nullptr,
           "crashed core: the error says it crashed");
+    check(catalog->count == 1 && catalog->entries[0].info.error_code == LibretroCoreError::crashed,
+          "crashed core: its code is crashed");
     check(!host_fs_exists(marker.c_str()), "crashed core: marker removed");
     delete catalog;
 
@@ -161,6 +166,8 @@ static void test_crash_marker(const char* scratch)
     core_catalog_scan(catalog, nullptr);
     check(catalog->peeked_last_scan == 0, "crashed core: still not peeked on the next run");
     check(catalog->count == 1 && !catalog->entries[0].info.usable, "crashed core: still not usable from the cache");
+    check(catalog->count == 1 && catalog->entries[0].info.error_code == LibretroCoreError::crashed,
+          "crashed core: still crashed from the cache");
     delete catalog;
 
     // The user replaced the core: a changed file is peeked like any other.
@@ -171,6 +178,137 @@ static void test_crash_marker(const char* scratch)
     check(catalog->peeked_last_scan == 1, "changed core: peeked again");
     check(catalog->count == 1 && catalog->entries[0].info.usable, "changed core: usable");
     check(!host_fs_exists(marker.c_str()), "changed core: no marker left");
+    delete catalog;
+}
+
+static bool copy_file(const char* from, const std::string& to)
+{
+    uint8_t* data = nullptr;
+    size_t size = 0;
+    bool copied = host_fs_read_file(from, &data, &size) && data != nullptr && host_fs_write_file(to.c_str(), data, size);
+    delete[] data;
+    return copied;
+}
+
+static const CoreCatalogEntry* find_entry(const CoreCatalog* catalog, const char* file_name)
+{
+    for (int32_t i = 0; i < catalog->count; i++)
+    {
+        if (std::strcmp(catalog->entries[i].file_name, file_name) == 0)
+        {
+            return &catalog->entries[i];
+        }
+    }
+    return nullptr;
+}
+
+static LibretroCoreError code_of(const CoreCatalog* catalog, const char* file_name)
+{
+    const CoreCatalogEntry* entry = find_entry(catalog, file_name);
+    return entry != nullptr ? entry->info.error_code : LibretroCoreError::unknown;
+}
+
+// "[name]\nsize=..\nmtime=..\n" for a file as the scan sees it.
+static std::string block_of(const std::string& folder, const char* file_name)
+{
+    SDL_PathInfo info = {};
+    SDL_GetPathInfo((folder + "/" + file_name).c_str(), &info);
+    char text[512] = {};
+    std::snprintf(text, sizeof(text), "[%s]\nsize=%llu\nmtime=%lld\n", file_name, static_cast<unsigned long long>(info.size),
+                  static_cast<long long>(info.modify_time));
+    return text;
+}
+
+// Unusable files keep their reason code through the cache: a core missing a
+// retro_* symbol and a file that isn't a library.
+static void test_error_codes(const char* missing_symbol_core, const char* scratch)
+{
+    std::string cores = std::string(scratch) + "/cores_bad";
+    std::string cache = std::string(scratch) + "/bad_cache.cfg";
+    check(copy_file(missing_symbol_core, cores + "/broken_libretro.so"), "copy the core missing a symbol");
+    static const char JUNK[] = "not a library\n";
+    check(host_fs_write_file((cores + "/junk_libretro.so").c_str(), JUNK, sizeof(JUNK) - 1), "write a file that isn't a library");
+
+    CoreCatalog* catalog = new CoreCatalog{};
+    core_catalog_init(catalog, cores.c_str(), cache.c_str());
+    core_catalog_scan(catalog, nullptr);
+    check(catalog->peeked_last_scan == 2, "codes: both files peeked");
+    check(code_of(catalog, "broken_libretro.so") == LibretroCoreError::missing_symbol, "codes: missing symbol");
+    check(code_of(catalog, "junk_libretro.so") == LibretroCoreError::cant_load, "codes: not a library");
+    delete catalog;
+
+    uint8_t* text = nullptr;
+    size_t size = 0;
+    check(host_fs_read_file(cache.c_str(), &text, &size), "codes: read the cache");
+    std::string written(reinterpret_cast<const char*>(text), size);
+    delete[] text;
+    check(written.find("error_code=core_error_missing_symbol\n") != std::string::npos, "codes: the cache keeps the key");
+
+    catalog = new CoreCatalog{};
+    core_catalog_init(catalog, cores.c_str(), cache.c_str());
+    check(code_of(catalog, "broken_libretro.so") == LibretroCoreError::missing_symbol, "codes: missing symbol from the cache");
+    check(code_of(catalog, "junk_libretro.so") == LibretroCoreError::cant_load, "codes: not a library from the cache");
+    core_catalog_scan(catalog, nullptr);
+    check(catalog->peeked_last_scan == 0, "codes: nothing peeked again");
+    delete catalog;
+
+    // A key this version doesn't know (a newer cache): unknown, text kept.
+    size_t at = written.find("error_code=core_error_cant_load\n");
+    check(at != std::string::npos, "codes: the cache keeps cant_load");
+    if (at != std::string::npos)
+    {
+        written.replace(at, std::strlen("error_code=core_error_cant_load\n"), "error_code=core_error_from_the_future\n");
+        check(host_fs_write_file(cache.c_str(), written.data(), written.size()), "codes: write a newer cache");
+        catalog = new CoreCatalog{};
+        core_catalog_init(catalog, cores.c_str(), cache.c_str());
+        const CoreCatalogEntry* junk = find_entry(catalog, "junk_libretro.so");
+        check(junk != nullptr && junk->info.error_code == LibretroCoreError::unknown && junk->info.error[0] != '\0',
+              "codes: an unknown key reads as unknown, its text kept");
+        delete catalog;
+    }
+}
+
+// A cache written before error_code= (same version 2): a usable core gets
+// none, the crash and path texts their codes, and the text two reasons shared
+// is peeked again to find which.
+static void test_cache_without_codes(const char* test_core, const char* missing_symbol_core, const char* scratch)
+{
+    std::string cores = std::string(scratch) + "/cores_old";
+    std::string cache = std::string(scratch) + "/old_codes_cache.cfg";
+    check(copy_file(test_core, cores + "/test_core_libretro.so"), "old cache: copy the test core");
+    check(copy_file(missing_symbol_core, cores + "/broken_libretro.so"), "old cache: copy the core missing a symbol");
+    static const char JUNK[] = "not a library\n";
+    check(host_fs_write_file((cores + "/crasher_libretro.so").c_str(), JUNK, sizeof(JUNK) - 1), "old cache: write the crasher");
+    check(host_fs_write_file((cores + "/long_libretro.so").c_str(), JUNK, sizeof(JUNK) - 1), "old cache: write the long one");
+
+    std::string old = "version=2\n\n";
+    old += block_of(cores, "test_core_libretro.so") + "usable=1\nerror=\nname=multitap test core\n\n";
+    old += block_of(cores, "broken_libretro.so") +
+           "usable=0\nerror=not a usable libretro core (can't load it, or a retro_* symbol is missing)\n\n";
+    old += block_of(cores, "crasher_libretro.so") + "usable=0\nerror=crashed the app while it was being inspected\n\n";
+    old += block_of(cores, "long_libretro.so") + "usable=0\nerror=path too long\n\n";
+    check(host_fs_write_file(cache.c_str(), old.data(), old.size()), "old cache: write it");
+
+    CoreCatalog* catalog = new CoreCatalog{};
+    core_catalog_init(catalog, cores.c_str(), cache.c_str());
+    check(catalog->count == 4, "old cache: loaded");
+    check(code_of(catalog, "test_core_libretro.so") == LibretroCoreError::none, "old cache: usable is none");
+    check(code_of(catalog, "crasher_libretro.so") == LibretroCoreError::crashed, "old cache: crashed from its text");
+    check(code_of(catalog, "long_libretro.so") == LibretroCoreError::path_too_long, "old cache: path too long from its text");
+    check(code_of(catalog, "broken_libretro.so") == LibretroCoreError::unknown, "old cache: the shared text is unknown");
+    core_catalog_scan(catalog, nullptr);
+    check(catalog->peeked_last_scan == 1, "old cache: only the shared text is peeked again (not the crasher)");
+    check(code_of(catalog, "broken_libretro.so") == LibretroCoreError::missing_symbol, "old cache: peeked again, missing symbol");
+    check(code_of(catalog, "crasher_libretro.so") == LibretroCoreError::crashed, "old cache: the crasher still crashed");
+    delete catalog;
+
+    // Written back with the codes: a new run reads them, peeks nothing.
+    catalog = new CoreCatalog{};
+    core_catalog_init(catalog, cores.c_str(), cache.c_str());
+    check(code_of(catalog, "broken_libretro.so") == LibretroCoreError::missing_symbol, "old cache: rewritten with the code");
+    check(code_of(catalog, "long_libretro.so") == LibretroCoreError::path_too_long, "old cache: rewritten with the derived code");
+    core_catalog_scan(catalog, nullptr);
+    check(catalog->peeked_last_scan == 0, "old cache: nothing peeked on the next run");
     delete catalog;
 }
 
@@ -190,13 +328,15 @@ static void test_special_game_name()
 
 int main(int argc, char** argv)
 {
-    if (argc != 3)
+    if (argc != 4)
     {
-        std::printf("usage: frontend_core_catalog_test <test core> <scratch folder>\n");
+        std::printf("usage: frontend_core_catalog_test <test core> <core missing a symbol> <scratch folder>\n");
         return 2;
     }
-    test_catalog(argv[1], argv[2]);
-    test_crash_marker(argv[2]);
+    test_catalog(argv[1], argv[3]);
+    test_crash_marker(argv[3]);
+    test_error_codes(argv[2], argv[3]);
+    test_cache_without_codes(argv[1], argv[2], argv[3]);
     test_special_game_name();
     if (g_failures == 0)
     {

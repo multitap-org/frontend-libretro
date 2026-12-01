@@ -29,7 +29,13 @@ static void copy_text(char* destination, size_t size, const char* source)
 
 // The cache's format. A file with another version (or none: before
 // subsystems were cached) is ignored, so every core is peeked again once.
+// error_code= (the reason's key) came later in version 2: a block without it
+// gets its code from its error text (cache_derive_error_code).
 static const char CACHE_VERSION[] = "2";
+
+// The marker's reason (see "Peek marker" below); here because a cache from
+// before error_code= is recognized by this text.
+static const char CRASH_ERROR[] = "crashed the app while it was being inspected";
 
 static bool is_key(const char* key, const char* wanted)
 {
@@ -132,6 +138,10 @@ static void set_field(CoreCatalogEntry* entry, const char* key, const char* valu
     {
         copy_text(info->error, sizeof(info->error), value);
     }
+    else if (is_key(key, "error_code"))
+    {
+        info->error_code = libretro_core_error_from_key(value);
+    }
     else if (is_key(key, "name"))
     {
         copy_text(info->name, sizeof(info->name), value);
@@ -174,6 +184,37 @@ static void set_field(CoreCatalogEntry* entry, const char* key, const char* valu
     }
 }
 
+// A block written before error_code= was cached: its code from the error text
+// libretro_host_peek_core and the marker wrote then. The one text two reasons
+// shared (a library the OS can't load, or a missing retro_* symbol) can't say
+// which: that entry is made stale (mtime -1), so the next scan peeks it again
+// and caches the code. So does a text this version doesn't know.
+static void cache_derive_error_code(CoreCatalogEntry* entry)
+{
+    LibretroCoreInfo* info = &entry->info;
+    if (info->usable)
+    {
+        info->error_code = LibretroCoreError::none;
+    }
+    else if (std::strcmp(info->error, CRASH_ERROR) == 0)
+    {
+        info->error_code = LibretroCoreError::crashed;
+    }
+    else if (std::strcmp(info->error, "path too long") == 0)
+    {
+        info->error_code = LibretroCoreError::path_too_long;
+    }
+    else if (std::strncmp(info->error, "libretro API version ", 21) == 0)
+    {
+        info->error_code = LibretroCoreError::api_version;
+    }
+    else
+    {
+        info->error_code = LibretroCoreError::unknown;
+        entry->mtime = -1;
+    }
+}
+
 static void load_cache(CoreCatalog* catalog)
 {
     catalog->count = 0;
@@ -188,6 +229,7 @@ static void load_cache(CoreCatalog* catalog)
     const char* text = static_cast<const char*>(static_cast<const void*>(data));
     CoreCatalogEntry* entry = nullptr;
     bool version_ok = false;
+    bool coded[CORE_CATALOG_MAX] = {};   // the entry had an error_code= line
     size_t start = 0;
     while (start < size)
     {
@@ -227,9 +269,17 @@ static void load_cache(CoreCatalog* catalog)
         else if (entry != nullptr)
         {
             set_field(entry, line, equals + 1);
+            coded[entry - catalog->entries] = coded[entry - catalog->entries] || is_key(line, "error_code");
         }
     }
     delete[] data;
+    for (int32_t i = 0; i < catalog->count; i++)
+    {
+        if (!coded[i])
+        {
+            cache_derive_error_code(&catalog->entries[i]);
+        }
+    }
     if (!version_ok)
     {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Core catalog: %s is from another version, every core is peeked again",
@@ -301,6 +351,7 @@ static void save_cache(const CoreCatalog* catalog)
         add_line(&text, "mtime", mtime);
         add_number(&text, "usable", info->usable ? 1 : 0);
         add_line(&text, "error", info->error);
+        add_line(&text, "error_code", libretro_core_error_key(info->error_code));
         add_line(&text, "name", info->name);
         add_line(&text, "version", info->version);
         add_line(&text, "extensions", info->extensions);
@@ -327,7 +378,7 @@ static void save_cache(const CoreCatalog* catalog)
 // is being peeked, and it is removed when the peek returns. A marker found at
 // the start of a scan means the app died inside that peek.
 // Same block as the cache: "[file name]\nsize=...\nmtime=...\n".
-static const char CRASH_ERROR[] = "crashed the app while it was being inspected";
+// The reason it records: CRASH_ERROR, LibretroCoreError::crashed.
 
 static bool marker_path(const CoreCatalog* catalog, char* out, size_t out_size)
 {
@@ -421,6 +472,7 @@ static void marker_handle(CoreCatalog* catalog)
                 crashed.file_name);
     crashed.info.usable = false;
     copy_text(crashed.info.error, sizeof(crashed.info.error), CRASH_ERROR);
+    crashed.info.error_code = LibretroCoreError::crashed;
 
     int32_t slot = -1;
     for (int32_t i = 0; i < catalog->count; i++)
