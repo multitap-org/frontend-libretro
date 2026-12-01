@@ -21,6 +21,7 @@ void core_session_set_message(CoreSession* session, const char* format, ...)
     va_start(args, format);
     std::vsnprintf(session->message, sizeof(session->message), format, args);
     va_end(args);
+    session->message_key = "";
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "%s", session->message);
 }
 
@@ -194,7 +195,17 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     config.target_sample_rate = static_cast<uint32_t>(audio_output_device_rate(&session->audio_config));
     if (!libretro_host_load_core(session->host, core_path, &config))
     {
-        core_session_set_message(session, "Could not load the core %s (see the log)", core_path);
+        LibretroCoreError error = session->host->load_error;
+        if (error != LibretroCoreError::none)
+        {
+            core_session_set_message(session, "Could not load the core %s: %s", core_path,
+                                     libretro_core_error_english(error));
+            session->message_key = libretro_core_error_key(error);
+        }
+        else
+        {
+            core_session_set_message(session, "Could not load the core %s (see the log)", core_path);
+        }
         return false;
     }
     if (!saved.empty())
@@ -230,13 +241,27 @@ static bool finish_start(CoreSession* session, AppShell* shell)
     audio_output_create(&session->audio, session->host->av_info.timing.sample_rate, &session->audio_config);
 
     const char* name = session->host->system_info.library_name;
-    core_session_set_message(session, "Running %s", name != nullptr ? name : "core");
+    if (libretro_host_save_unreadable(session->host))
+    {
+        // An unreadable save must not look like a new game.
+        core_session_set_message(session, "Running %s; its save file couldn't be read and won't be written over",
+                                 name != nullptr ? name : "core");
+        session->message_key = CORE_SESSION_KEY_SAVE_UNREADABLE;
+    }
+    else
+    {
+        core_session_set_message(session, "Running %s", name != nullptr ? name : "core");
+    }
     return true;
 }
 
 bool core_session_start(CoreSession* session, AppShell* shell, const char* core_path, const char* content_path)
 {
     core_session_stop(session, shell);
+    if (session->host != nullptr)
+    {
+        session->host->load_error = LibretroCoreError::none;   // this start's reason only
+    }
     if (core_path == nullptr || core_path[0] == '\0')
     {
         core_session_set_message(session, "Choose a core first");
@@ -307,6 +332,10 @@ bool core_session_start_special(CoreSession* session, AppShell* shell, const cha
                                 const char* const* content_paths, uint32_t content_count)
 {
     core_session_stop(session, shell);
+    if (session->host != nullptr)
+    {
+        session->host->load_error = LibretroCoreError::none;   // this start's reason only
+    }
     if (core_path == nullptr || core_path[0] == '\0')
     {
         core_session_set_message(session, "Choose a core first");

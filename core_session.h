@@ -119,7 +119,21 @@ struct CoreSession
     uint32_t state_slot = 0;          // any number: the frontend keeps it within the slots it offers
 
     char message[512] = {};           // what the last start/stop/state call did, for the UI
+    // When `message` (English) gives a reason an app may say in its own
+    // words: its stable key, for the app's strings table; "" otherwise.
+    // libretro_core_error_key's keys for a core that couldn't load
+    // ("core_error_already_loaded"...), CORE_SESSION_KEY_* for the rest.
+    // Points to a constant string; reset with every message.
+    const char* message_key = "";
 };
+
+// message_key's own keys (stable once shipped; the same ids as piccolo's strings).
+// A save file of the game (SRAM, RTC) is there but couldn't be read: the game
+// runs as a new one and that file is not written over (a start that worked).
+constexpr const char* CORE_SESSION_KEY_SAVE_UNREADABLE = "status_save_unreadable";
+// The state slot's file is there but couldn't be read: not loaded, and never
+// saved over this game (a load or save that failed).
+constexpr const char* CORE_SESSION_KEY_STATE_UNREADABLE = "status_state_unreadable";
 
 // ---------------------------------------------------------------------------
 // Lifecycle: core_session.cpp
@@ -137,7 +151,12 @@ bool core_session_running(const CoreSession* session);
 // given (resolve "~" etc. before). A path into an archive ("a.7z#Game.sfc",
 // content_archive.h) is extracted into cache_directory first, and the core
 // gets that copy; settings and the game's name still come from the archive
-// path. On failure the core is unloaded again and `message` says why.
+// path. On failure the core is unloaded again and `message` says why: a core
+// that couldn't load with host->load_error's reason (and its key in
+// `message_key`); load_error is reset first, so a failure before the core
+// loads (an archive that won't extract) never shows an older refusal. A start
+// that worked while the game's save file is unreadable says so
+// (CORE_SESSION_KEY_SAVE_UNREADABLE) instead of "Running".
 //
 // Start and stop destroy `texture`. Never call them in a frame after the
 // texture was handed to ImGui (image, draw list): that frame would render
@@ -244,14 +263,19 @@ struct StateThumbnail
 // What a slot holds, for a slot picker.
 struct StateSlotInfo
 {
-    bool    used          = false;
+    bool    used          = false;   // a state file there that can be read
+    // The slot's file is there but can't be read (no permission on it or its
+    // folder, host_fs_access): not empty, but not usable either (`used` is
+    // false). A picker says so instead of "empty".
+    bool    unreadable    = false;
     int64_t modified      = 0;     // SDL_Time (ns since 1970) of the state file
     bool    has_thumbnail = false;
     char    thumbnail_path[LIBRETRO_PATH_MAX + 8] = {};   // the state file + ".png"
 };
 
 // Savestates in `state_slot`. False if nothing runs or it failed (`message`
-// says why). `thumbnail` (may be nullptr: none) is written next to the state;
+// says why; a slot whose file is there but unreadable with
+// CORE_SESSION_KEY_STATE_UNREADABLE in `message_key`). `thumbnail` (may be nullptr: none) is written next to the state;
 // an old thumbnail of the slot is removed when no new one could be made, so
 // it never shows another state's picture.
 bool core_session_save_state(CoreSession* session, const StateThumbnail* thumbnail);

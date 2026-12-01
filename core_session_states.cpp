@@ -23,7 +23,16 @@ bool core_session_save_state(CoreSession* session, const StateThumbnail* thumbna
     }
     if (!libretro_host_save_state(session->host, session->state_slot))
     {
-        core_session_set_message(session, "Could not save state slot %u (see the log)", session->state_slot);
+        if (libretro_host_state_unreadable(session->host, session->state_slot))
+        {
+            core_session_set_message(session, "State slot %u couldn't be read: it isn't saved over",
+                                     session->state_slot);
+            session->message_key = CORE_SESSION_KEY_STATE_UNREADABLE;
+        }
+        else
+        {
+            core_session_set_message(session, "Could not save state slot %u (see the log)", session->state_slot);
+        }
         return false;
     }
     char state_path[LIBRETRO_PATH_MAX] = {};
@@ -57,8 +66,16 @@ bool core_session_slot_info(const CoreSession* session, uint32_t slot, StateSlot
     {
         return false;
     }
+    // host_fs_access, not "is there a file": a state in a folder that can't
+    // be entered looks missing to a stat, and must not look like an empty slot.
+    HostFsAccess access = host_fs_access(path);
+    if (access == HostFsAccess::unreadable)
+    {
+        info->unreadable = true;
+        return true;
+    }
     SDL_PathInfo path_info = {};
-    if (SDL_GetPathInfo(path, &path_info) && path_info.type == SDL_PATHTYPE_FILE)
+    if (access == HostFsAccess::readable && SDL_GetPathInfo(path, &path_info) && path_info.type == SDL_PATHTYPE_FILE)
     {
         info->used = true;
         info->modified = path_info.modify_time;
@@ -76,7 +93,15 @@ bool core_session_load_state(CoreSession* session)
     }
     if (!libretro_host_load_state(session->host, session->state_slot))
     {
-        core_session_set_message(session, "Could not load state slot %u (see the log)", session->state_slot);
+        if (libretro_host_state_unreadable(session->host, session->state_slot))
+        {
+            core_session_set_message(session, "State slot %u couldn't be read", session->state_slot);
+            session->message_key = CORE_SESSION_KEY_STATE_UNREADABLE;
+        }
+        else
+        {
+            core_session_set_message(session, "Could not load state slot %u (see the log)", session->state_slot);
+        }
         return false;
     }
     // What was queued belongs to the time before the load.

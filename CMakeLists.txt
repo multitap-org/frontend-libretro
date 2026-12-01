@@ -93,6 +93,20 @@ if(MULTITAP_BUILD_TESTS)
             FIXTURES_REQUIRED core_catalog_scratch
             PASS_REGULAR_EXPRESSION "core catalog: all checks passed"
             FAIL_REGULAR_EXPRESSION "FAIL ")
+        # What the session says itself: a core that can't load, an unreadable state slot.
+        add_executable(frontend_core_session_test tests/core_session_test.cpp)
+        target_link_libraries(frontend_core_session_test PRIVATE frontend_libretro)
+        multitap_set_project_flags(frontend_core_session_test)
+        add_dependencies(frontend_core_session_test test_core)
+        set(CORE_SESSION_SCRATCH "${CMAKE_CURRENT_BINARY_DIR}/core_session_test")
+        add_test(NAME frontend_core_session_clean COMMAND ${CMAKE_COMMAND} -E rm -rf "${CORE_SESSION_SCRATCH}")
+        set_tests_properties(frontend_core_session_clean PROPERTIES FIXTURES_SETUP core_session_scratch)
+        add_test(NAME frontend_core_session
+                 COMMAND frontend_core_session_test $<TARGET_FILE:test_core> "${CORE_SESSION_SCRATCH}")
+        set_tests_properties(frontend_core_session PROPERTIES
+            FIXTURES_REQUIRED core_session_scratch
+            PASS_REGULAR_EXPRESSION "core session: all checks passed"
+            FAIL_REGULAR_EXPRESSION "FAIL|ERROR: AddressSanitizer|ERROR: LeakSanitizer|runtime error:")
         # host-libretro's test core (its state follows the input, options and resets).
         add_executable(frontend_core_rewind_test tests/core_rewind_test.cpp)
         target_link_libraries(frontend_core_rewind_test PRIVATE frontend_libretro)
