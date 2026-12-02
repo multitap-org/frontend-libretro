@@ -145,6 +145,7 @@ struct CoreRewind
     // at the first B that leaves a future (Andrés: the same size).
     RewindBuffer kept        = {};
     bool         has_kept    = false;
+    bool         kept_is_first = true;  // the kept lane is timeline 1 (the recorded one, 2)
     bool         on_kept     = false;   // the DVR's cursor walks the kept lane
     uint64_t     fork_frame  = 0;       // where the lanes part
     uint64_t     kept_newest = 0;       // read at open (nothing records while it's open)
@@ -180,6 +181,14 @@ bool core_rewind_dvr_tick(CoreRewind* rewind);
 // becomes the kept lane (only a future with a state in it: otherwise the
 // kept lane stays).
 void core_rewind_dvr_resume_here(CoreRewind* rewind);
+// The timelines' numbers (Andrés, 2026-12-03): 1 is the one that started, 2
+// the fork; never more than two. The cursor's one (1 while there is one).
+uint32_t core_rewind_dvr_timeline(const CoreRewind* rewind);
+// Which timeline B at the cursor would lose: 0 none (there's no other one yet,
+// or the cursor's one just goes on). B loses the future of the lane the game
+// isn't on, whichever lane the cursor is on: the one it leaves stays (the
+// older of the two left is then 1) and the new fork is 2.
+uint32_t core_rewind_dvr_fork_replaces(const CoreRewind* rewind);
 // To the other lane, at its state nearest the cursor's frame, shown. False
 // if there's no kept lane.
 bool core_rewind_dvr_switch_lane(CoreRewind* rewind);

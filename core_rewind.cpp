@@ -693,6 +693,36 @@ bool core_rewind_dvr_tick(CoreRewind* rewind)
     }
 }
 
+// A state lies ahead of the cursor on its lane: B there leaves a future.
+static bool future_ahead(const CoreRewind* rewind)
+{
+    const RewindBuffer* buffer = core_rewind_dvr_buffer(rewind);
+    bool ahead = false;
+    for (uint32_t i = rewind->cursor.position + 1; i < buffer->count && !ahead; i++)
+    {
+        ahead = rewind_buffer_record(buffer, i)->kind == RewindRecordKind::state;
+    }
+    return ahead;
+}
+
+uint32_t core_rewind_dvr_timeline(const CoreRewind* rewind)
+{
+    if (!rewind->has_kept)
+    {
+        return 1;
+    }
+    return rewind->on_kept == rewind->kept_is_first ? 1 : 2;
+}
+
+uint32_t core_rewind_dvr_fork_replaces(const CoreRewind* rewind)
+{
+    if (!rewind->dvr_open || !rewind->has_kept || !future_ahead(rewind))
+    {
+        return 0;
+    }
+    return rewind->kept_is_first ? 1 : 2;
+}
+
 static uint64_t earlier(uint64_t a, uint64_t b)
 {
     return a < b ? a : b;
@@ -710,6 +740,9 @@ static void keep_future(CoreRewind* rewind, uint64_t here)
     RewindBuffer* recorded = &rewind->recorder.buffer;
     if (rewind->on_kept)
     {
+        // With a future left behind it's a new fork: 2, and the one it leaves
+        // 1. Without one that timeline just goes on, and so does its number.
+        rewind->kept_is_first = future_ahead(rewind) || !rewind->kept_is_first;
         rewind_buffer_truncate(&rewind->kept, &rewind->cursor);
         RewindBuffer swap = *recorded;
         *recorded         = rewind->kept;
@@ -718,18 +751,14 @@ static void keep_future(CoreRewind* rewind, uint64_t here)
         rewind->on_kept   = false;
         return;
     }
-    bool ahead = false;
-    for (uint32_t i = rewind->cursor.position + 1; i < recorded->count && !ahead; i++)
-    {
-        ahead = rewind_buffer_record(recorded, i)->kind == RewindRecordKind::state;
-    }
-    if (ahead)
+    if (future_ahead(rewind))
     {
         bool ready = rewind->kept.arena != nullptr || rewind_buffer_create(&rewind->kept, &recorded->config);
         uint64_t started = SDL_GetTicksNS();
         if (ready && rewind_buffer_copy(&rewind->kept, recorded))
         {
             rewind->has_kept   = true;
+            rewind->kept_is_first = true;   // the fork is 2
             rewind->fork_frame = here;
             host_log(LogLevel::info, "Rewind: the future after frame %llu kept as a lane (%zu MB copied in %.1f ms)",
                      static_cast<unsigned long long>(here), rewind_buffer_bytes_used(recorded) >> 20,

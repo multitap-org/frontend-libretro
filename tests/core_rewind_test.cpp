@@ -432,6 +432,105 @@ static void test_lane_survives(LibretroHost* host, RewindMode mode)
     check(!rewind.has_kept && rewind.kept.arena == nullptr, what);
 }
 
+// The newest frame of the cursor's lane.
+static uint64_t lane_newest(const CoreRewind* rewind)
+{
+    CoreRewindPosition position = {};
+    core_rewind_dvr_position(rewind, &position);
+    return position.on_kept ? position.kept_newest : position.newest;
+}
+
+// PLAY from `from` (before the fork) to the cursor's lane's end: every frame
+// is that timeline's game.
+static bool plays_whole(CoreRewind* rewind, LibretroHost* host, const std::vector<uint64_t>* game, uint64_t from)
+{
+    bool ok = core_rewind_dvr_seek(rewind, from);
+    uint64_t frame = rewind->cursor.state != nullptr ? rewind_buffer_record(core_rewind_dvr_buffer(rewind), rewind->cursor.position)->frame : 0;
+    uint64_t end = lane_newest(rewind);
+    core_rewind_dvr_set_playing(rewind, true);
+    while (core_rewind_dvr_tick(rewind))
+    {
+        frame++;
+        ok = ok && at_game(host, game, frame);
+    }
+    return ok && frame == end;
+}
+
+// Which timeline each fork loses, the numbers after it, and that both
+// timelines hold the whole past: PLAY goes from before the fork to their end.
+static void test_timelines(LibretroHost* host, RewindMode mode)
+{
+    CoreRewind rewind = {};
+    rewind.settings.mode = mode;
+    rewind.settings.memory_bytes = static_cast<size_t>(16) << 20;
+    rewind.settings.snapshot_seconds = 1;
+    g_expected.clear();
+    check(core_rewind_start(&rewind, host, 60.0), "timelines: started");
+    check(core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: closed, nothing replaced");
+    play(&rewind, host, 300, 21);
+    std::vector<uint64_t> game_a = g_expected;
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_seek(&rewind, 180), "timelines: A at 180");
+    check(core_rewind_dvr_timeline(&rewind) == 1 && core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: the first fork loses none");
+    core_rewind_dvr_resume_here(&rewind);
+    play(&rewind, host, 240, 22);
+    std::vector<uint64_t> game_b = g_expected;
+
+    check(core_rewind_dvr_open(&rewind), "timelines: open on the fork");
+    check(core_rewind_dvr_timeline(&rewind) == 2, "timelines: the game is on 2, the fork");
+    check(core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: at its end the fork just goes on");
+    check(plays_whole(&rewind, host, &game_b, 60), "timelines: 2 plays from before the fork to its end");
+    check(core_rewind_dvr_seek(&rewind, 60) && core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 1,
+          "timelines: the other one is 1");
+    check(plays_whole(&rewind, host, &game_a, 60), "timelines: 1 plays from before the fork to its end");
+    check(core_rewind_dvr_seek(&rewind, 120) && core_rewind_dvr_fork_replaces(&rewind) == 1, "timelines: a fork from 1 loses 1");
+    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_seek(&rewind, 300) && core_rewind_dvr_fork_replaces(&rewind) == 1,
+          "timelines: a fork from 2 loses 1");
+
+    // Fork from 2: B is 1 now, C is 2; A is gone.
+    core_rewind_dvr_resume_here(&rewind);
+    play(&rewind, host, 60, 23);
+    std::vector<uint64_t> game_c = g_expected;
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 2 && plays_whole(&rewind, host, &game_c, 60),
+          "timelines: the new fork is 2");
+    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 1 && plays_whole(&rewind, host, &game_b, 60),
+          "timelines: the old fork is 1");
+
+    // Fork from 1 (B): C is 1 now, D is 2.
+    check(core_rewind_dvr_seek(&rewind, 240) && core_rewind_dvr_fork_replaces(&rewind) == 1, "timelines: from 1 again");
+    core_rewind_dvr_resume_here(&rewind);
+    g_expected = game_b;   // the past it goes on from
+    play(&rewind, host, 180, 24);
+    std::vector<uint64_t> game_d = g_expected;
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 2 && plays_whole(&rewind, host, &game_d, 60),
+          "timelines: the fork from 1 is 2");
+    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 1 && plays_whole(&rewind, host, &game_c, 60),
+          "timelines: the one the game was on is 1");
+
+    // At 1's end it isn't a fork: the game goes on there, nothing is lost and
+    // the numbers stay; a fork from it then loses 2.
+    while (core_rewind_dvr_step(&rewind, 1))
+    {
+    }
+    check(core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: at 1's end nothing is lost");
+    core_rewind_dvr_resume_here(&rewind);
+    g_expected = game_c;
+    play(&rewind, host, 120, 25);
+    std::vector<uint64_t> game_c2 = g_expected;
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 1, "timelines: the game is on 1");
+    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 2 && plays_whole(&rewind, host, &game_d, 60),
+          "timelines: 2 is still there");
+    check(core_rewind_dvr_seek(&rewind, 300) && core_rewind_dvr_fork_replaces(&rewind) == 2, "timelines: a fork from 2 loses 2");
+    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_seek(&rewind, 300) && core_rewind_dvr_fork_replaces(&rewind) == 2,
+          "timelines: a fork from 1 loses 2");
+    core_rewind_dvr_resume_here(&rewind);
+    play(&rewind, host, 60, 26);
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 2, "timelines: the fork is 2 again");
+    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 1 && plays_whole(&rewind, host, &game_c2, 60),
+          "timelines: 1 stayed whole");
+    core_rewind_dvr_close(&rewind);
+    core_rewind_stop(&rewind);
+}
+
 int main(int argc, char** argv)
 {
     if (argc < 2)
@@ -448,6 +547,8 @@ int main(int argc, char** argv)
     test_snapshots(host);
     test_auto(host);
     test_lanes(host);
+    test_timelines(host, RewindMode::scrub);
+    test_timelines(host, RewindMode::snapshots);
     test_lane_survives(host, RewindMode::scrub);
     test_lane_survives(host, RewindMode::snapshots);
 
