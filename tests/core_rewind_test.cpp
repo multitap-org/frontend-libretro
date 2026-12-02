@@ -10,12 +10,12 @@
 //   between snapshots exactly (no determinism mismatches).
 //   AUTO: measures and picks SCRUB for this cheap core; a known verdict
 //   skips the measurement.
-//   LANES: B keeps the future it left as the kept lane; switching shows the
-//   other lane's game at the same frame; B on the kept lane plays on there
-//   and the lane it left becomes the kept one; B with no state ahead keeps
-//   the kept lane; the kept lane is a history of its own, as big as the
-//   recorded one, and outlives the recorded history wrapping past the fork
-//   (SCRUB and SNAPSHOTS).
+//   LANES: the first B keeps the future it left as the kept lane; switching
+//   shows the other lane's game at the same frame; B on either lane then
+//   replaces that one's future and leaves the other whole; a cut (REWIND)
+//   makes no second lane; the kept lane is a history of its own, as big as
+//   the recorded one, and outlives the recorded history wrapping past the
+//   fork (SCRUB and SNAPSHOTS).
 //
 // Usage: frontend_core_rewind_test <test core>
 // Exit code 0 = all checks passed. Each failure is printed.
@@ -456,8 +456,18 @@ static bool plays_whole(CoreRewind* rewind, LibretroHost* host, const std::vecto
     return ok && frame == end;
 }
 
-// Which timeline each fork loses, the numbers after it, and that both
-// timelines hold the whole past: PLAY goes from before the fork to their end.
+// Switches and checks that both timelines play whole, from before the fork
+// to their ends: the cursor's is `number` and game `mine`, the other `other`.
+static void check_both(CoreRewind* rewind, LibretroHost* host, uint32_t number, const std::vector<uint64_t>* mine,
+                       const std::vector<uint64_t>* other, const char* what)
+{
+    check(core_rewind_dvr_timeline(rewind) == number && plays_whole(rewind, host, mine, 60), what);
+    check(core_rewind_dvr_switch_lane(rewind) && core_rewind_dvr_timeline(rewind) == 3 - number && plays_whole(rewind, host, other, 60),
+          what);
+}
+
+// What each fork and cut replaces: only the cursor's timeline, after the
+// cursor; the other stays whole and the numbers stay with their timelines.
 static void test_timelines(LibretroHost* host, RewindMode mode)
 {
     CoreRewind rewind = {};
@@ -468,65 +478,83 @@ static void test_timelines(LibretroHost* host, RewindMode mode)
     check(core_rewind_start(&rewind, host, 60.0), "timelines: started");
     check(core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: closed, nothing replaced");
     play(&rewind, host, 300, 21);
-    std::vector<uint64_t> game_a = g_expected;
-    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_seek(&rewind, 180), "timelines: A at 180");
-    check(core_rewind_dvr_timeline(&rewind) == 1 && core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: the first fork loses none");
+    std::vector<uint64_t> one = g_expected;
+
+    // The first fork keeps 1 whole; the game is on 2.
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_seek(&rewind, 180), "timelines: 1 at 180");
+    check(core_rewind_dvr_timeline(&rewind) == 1 && core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: the first fork replaces none");
     core_rewind_dvr_resume_here(&rewind);
     play(&rewind, host, 240, 22);
-    std::vector<uint64_t> game_b = g_expected;
+    std::vector<uint64_t> two = g_expected;
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: at its end 2 just goes on");
+    check_both(&rewind, host, 2, &two, &one, "timelines: after the first fork");
 
-    check(core_rewind_dvr_open(&rewind), "timelines: open on the fork");
-    check(core_rewind_dvr_timeline(&rewind) == 2, "timelines: the game is on 2, the fork");
-    check(core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: at its end the fork just goes on");
-    check(plays_whole(&rewind, host, &game_b, 60), "timelines: 2 plays from before the fork to its end");
-    check(core_rewind_dvr_seek(&rewind, 60) && core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 1,
-          "timelines: the other one is 1");
-    check(plays_whole(&rewind, host, &game_a, 60), "timelines: 1 plays from before the fork to its end");
-    check(core_rewind_dvr_seek(&rewind, 120) && core_rewind_dvr_fork_replaces(&rewind) == 1, "timelines: a fork from 1 loses 1");
-    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_seek(&rewind, 300) && core_rewind_dvr_fork_replaces(&rewind) == 1,
-          "timelines: a fork from 2 loses 1");
-
-    // Fork from 2: B is 1 now, C is 2; A is gone.
+    // Fork on 2: its future goes, 1 stays.
+    core_rewind_dvr_switch_lane(&rewind);
+    check(core_rewind_dvr_seek(&rewind, 300) && core_rewind_dvr_fork_replaces(&rewind) == 2, "timelines: a fork on 2 replaces 2's future");
     core_rewind_dvr_resume_here(&rewind);
-    play(&rewind, host, 60, 23);
-    std::vector<uint64_t> game_c = g_expected;
-    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 2 && plays_whole(&rewind, host, &game_c, 60),
-          "timelines: the new fork is 2");
-    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 1 && plays_whole(&rewind, host, &game_b, 60),
-          "timelines: the old fork is 1");
+    play(&rewind, host, 180, 23);
+    two = g_expected;
+    check(core_rewind_dvr_open(&rewind), "timelines: open after a fork on 2");
+    check_both(&rewind, host, 2, &two, &one, "timelines: after a fork on 2");
 
-    // Fork from 1 (B): C is 1 now, D is 2.
-    check(core_rewind_dvr_seek(&rewind, 240) && core_rewind_dvr_fork_replaces(&rewind) == 1, "timelines: from 1 again");
+    // Fork on 1: its future goes, 2 stays; the game is on 1.
+    check(core_rewind_dvr_seek(&rewind, 180) && core_rewind_dvr_fork_replaces(&rewind) == 1, "timelines: a fork on 1 replaces 1's future");
     core_rewind_dvr_resume_here(&rewind);
-    g_expected = game_b;   // the past it goes on from
-    play(&rewind, host, 180, 24);
-    std::vector<uint64_t> game_d = g_expected;
-    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 2 && plays_whole(&rewind, host, &game_d, 60),
-          "timelines: the fork from 1 is 2");
-    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 1 && plays_whole(&rewind, host, &game_c, 60),
-          "timelines: the one the game was on is 1");
+    g_expected = one;
+    play(&rewind, host, 240, 24);
+    one = g_expected;
+    check(core_rewind_dvr_open(&rewind), "timelines: open after a fork on 1");
+    check_both(&rewind, host, 1, &one, &two, "timelines: after a fork on 1");
+    core_rewind_dvr_close(&rewind);
 
-    // At 1's end it isn't a fork: the game goes on there, nothing is lost and
-    // the numbers stay; a fork from it then loses 2.
+    // A cut (REWIND) on the active timeline, 1 now.
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_seek(&rewind, 300), "timelines: 1 at 300");
+    core_rewind_dvr_cut_here(&rewind);
+    play(&rewind, host, 120, 25);
+    one = g_expected;
+    check(core_rewind_dvr_open(&rewind), "timelines: open after a cut on 1");
+    check_both(&rewind, host, 1, &one, &two, "timelines: after a cut on 1");
+
+    // To 2's end and on: no fork, the same numbers; then a cut on it.
     while (core_rewind_dvr_step(&rewind, 1))
     {
     }
-    check(core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: at 1's end nothing is lost");
+    check(core_rewind_dvr_fork_replaces(&rewind) == 0, "timelines: at 2's end nothing is replaced");
     core_rewind_dvr_resume_here(&rewind);
-    g_expected = game_c;
-    play(&rewind, host, 120, 25);
-    std::vector<uint64_t> game_c2 = g_expected;
-    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 1, "timelines: the game is on 1");
-    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 2 && plays_whole(&rewind, host, &game_d, 60),
-          "timelines: 2 is still there");
-    check(core_rewind_dvr_seek(&rewind, 300) && core_rewind_dvr_fork_replaces(&rewind) == 2, "timelines: a fork from 2 loses 2");
-    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_seek(&rewind, 300) && core_rewind_dvr_fork_replaces(&rewind) == 2,
-          "timelines: a fork from 1 loses 2");
+    g_expected = two;
+    play(&rewind, host, 120, 26);
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 2 && core_rewind_dvr_seek(&rewind, 480),
+          "timelines: the game is on 2 again");
+    core_rewind_dvr_cut_here(&rewind);
+    play(&rewind, host, 60, 27);
+    two = g_expected;
+    check(core_rewind_dvr_open(&rewind), "timelines: open after a cut on 2");
+    check_both(&rewind, host, 2, &two, &one, "timelines: after a cut on 2");
+    core_rewind_dvr_switch_lane(&rewind);
+
+    // Back before where the two part, on 2: 1 still whole.
+    check(core_rewind_dvr_seek(&rewind, 120) && core_rewind_dvr_fork_replaces(&rewind) == 2, "timelines: 2 at 120, before they part");
     core_rewind_dvr_resume_here(&rewind);
-    play(&rewind, host, 60, 26);
-    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 2, "timelines: the fork is 2 again");
-    check(core_rewind_dvr_switch_lane(&rewind) && core_rewind_dvr_timeline(&rewind) == 1 && plays_whole(&rewind, host, &game_c2, 60),
-          "timelines: 1 stayed whole");
+    play(&rewind, host, 180, 28);
+    two = g_expected;
+    check(core_rewind_dvr_open(&rewind), "timelines: open after a fork before they part");
+    check(rewind.fork_frame <= 121, "timelines: they part earlier now");
+    check_both(&rewind, host, 2, &two, &one, "timelines: after a fork before they part");
+    core_rewind_dvr_close(&rewind);
+    core_rewind_stop(&rewind);
+
+    // With one timeline a cut makes no second one.
+    g_expected.clear();
+    check(core_rewind_start(&rewind, host, 60.0), "cut: started");
+    play(&rewind, host, 300, 31);
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_seek(&rewind, 180), "cut: at 180");
+    core_rewind_dvr_cut_here(&rewind);
+    check(!rewind.has_kept && rewind.kept.arena == nullptr && rewind.frame == 180, "cut: one timeline still, no memory taken");
+    play(&rewind, host, 120, 32);
+    one = g_expected;
+    check(core_rewind_dvr_open(&rewind) && core_rewind_dvr_timeline(&rewind) == 1 && plays_whole(&rewind, host, &one, 60),
+          "cut: it plays whole, the new future on");
     core_rewind_dvr_close(&rewind);
     core_rewind_stop(&rewind);
 }

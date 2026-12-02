@@ -23,14 +23,14 @@
 // the cursor, A goes back to the present (the game as it was when the DVR
 // opened).
 //
-// Two lanes (Andrés, 2026-11-22, "Timelines: two for now"): B keeps the
-// future it leaves as a second lane. The kept lane is a history of its own,
-// the same size as the recorded one (Andrés: "same size buffer as the
-// original"), so it never costs the recorded history anything and lasts
-// until the next B replaces it; it takes that memory only once there is one.
-// B on the recorded lane copies the history into the kept one and cuts the
-// original; B on the kept lane cuts it and swaps the two (the lane left
-// becomes the kept one). The DVR switches between them at the same frame.
+// Two lanes (Andrés, 2026-11-22, "Timelines: two for now"; 2026-12-03): the
+// first B keeps the history as a second lane. The kept lane is a history of
+// its own, the same size as the recorded one (Andrés: "same size buffer as the
+// original"), so it never costs the recorded history anything; it takes that
+// memory only once there is one. From then on B replaces the future of the
+// lane the cursor is on and plays on in it; the other one stays untouched. B
+// on the kept lane swaps the two (the lane left becomes the kept one). The DVR
+// switches between them at the same frame.
 // A lane's states carry the game's SRAM, so playing on from one brings its
 // save back.
 //
@@ -177,17 +177,18 @@ void core_rewind_dvr_set_playing(CoreRewind* rewind, bool playing);
 // picture in host->video, its audio in host->audio). False when nothing ran
 // (not playing, or the end of the history: playing stops).
 bool core_rewind_dvr_tick(CoreRewind* rewind);
-// B: plays on from the cursor, on the cursor's lane; the future it leaves
-// becomes the kept lane (only a future with a state in it: otherwise the
-// kept lane stays).
+// B: plays on from the cursor, on the cursor's lane, whose future after it
+// goes. With only one lane (and a state after the cursor) that one is kept
+// whole first, as the kept lane.
 void core_rewind_dvr_resume_here(CoreRewind* rewind);
+// The same, never keeping a second lane (REWIND let go).
+void core_rewind_dvr_cut_here(CoreRewind* rewind);
 // The timelines' numbers (Andrés, 2026-12-03): 1 is the one that started, 2
 // the fork; never more than two. The cursor's one (1 while there is one).
 uint32_t core_rewind_dvr_timeline(const CoreRewind* rewind);
-// Which timeline B at the cursor would lose: 0 none (there's no other one yet,
-// or the cursor's one just goes on). B loses the future of the lane the game
-// isn't on, whichever lane the cursor is on: the one it leaves stays (the
-// older of the two left is then 1) and the new fork is 2.
+// Which timeline B at the cursor would replace the future of: the cursor's,
+// the other one stays. 0: none (the only one yet: B keeps it and makes 2; or
+// no state ahead: it just goes on).
 uint32_t core_rewind_dvr_fork_replaces(const CoreRewind* rewind);
 // To the other lane, at its state nearest the cursor's frame, shown. False
 // if there's no kept lane.
