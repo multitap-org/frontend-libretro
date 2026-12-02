@@ -2,8 +2,8 @@
 // the calls that don't draw), with host-libretro's test core:
 //   - a core that can't load: host->load_error's English in `message`, its
 //     key in `message_key`; load_error reset by every start;
-//   - a state slot whose file is there but unreadable: load / save say so
-//     (CORE_SESSION_KEY_STATE_UNREADABLE), and core_session_slot_info marks
+//   - a state slot whose file is there but unreadable: its load says so
+//     (CORE_SESSION_KEY_STATE_UNREADABLE), a save writes over it, and core_session_slot_info marks
 //     it unreadable, not unused (POSIX only, not as root).
 //
 // Usage: frontend_core_session_test <test core> <scratch folder>
@@ -100,10 +100,10 @@ static void test_unreadable_state(const char* core_path, const std::string* scra
     check(!core_session_load_state(&session) &&
               std::strcmp(session.message_key, CORE_SESSION_KEY_STATE_UNREADABLE) == 0,
           "state: its load fails, saying unreadable");
-    check(!core_session_save_state(&session, nullptr) &&
-              std::strcmp(session.message_key, CORE_SESSION_KEY_STATE_UNREADABLE) == 0,
-          "state: and it is not saved over, saying unreadable");
-    chmod(path, 0600);
+    check(core_session_save_state(&session, nullptr) && session.message_key[0] == '\0',
+          "state: the player may save over it");
+    check(core_session_slot_info(&session, 1, &info) && info.used && !info.unreadable && core_session_load_state(&session),
+          "state: and it reads and loads again");
 
     session.state_slot = 2;
     chmod(state_folder.c_str(), 0);

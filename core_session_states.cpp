@@ -25,7 +25,7 @@ bool core_session_save_state(CoreSession* session, const StateThumbnail* thumbna
     {
         if (libretro_host_state_unreadable(session->host, session->state_slot))
         {
-            core_session_set_message(session, "State slot %u couldn't be read: it isn't saved over",
+            core_session_set_message(session, "State slot %u can't be read or written",
                                      session->state_slot);
             session->message_key = CORE_SESSION_KEY_STATE_UNREADABLE;
         }
