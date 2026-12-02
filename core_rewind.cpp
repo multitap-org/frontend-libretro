@@ -705,22 +705,9 @@ static bool future_ahead(const CoreRewind* rewind)
     return ahead;
 }
 
-uint32_t core_rewind_dvr_timeline(const CoreRewind* rewind)
+bool core_rewind_dvr_fork_loses_kept(const CoreRewind* rewind)
 {
-    if (!rewind->has_kept)
-    {
-        return 1;
-    }
-    return rewind->on_kept == rewind->kept_is_first ? 1 : 2;
-}
-
-uint32_t core_rewind_dvr_fork_replaces(const CoreRewind* rewind)
-{
-    if (!rewind->dvr_open || !rewind->has_kept || !future_ahead(rewind))
-    {
-        return 0;
-    }
-    return core_rewind_dvr_timeline(rewind);
+    return rewind->dvr_open && rewind->has_kept && !rewind->on_kept && future_ahead(rewind);
 }
 
 static uint64_t earlier(uint64_t a, uint64_t b)
@@ -728,14 +715,14 @@ static uint64_t earlier(uint64_t a, uint64_t b)
     return a < b ? a : b;
 }
 
-// The lanes, the cursor at `here` (the frame recording goes on from). The
-// future after it, on the cursor's lane, goes; the other lane stays untouched
-// (Andrés, 2026-12-03). The numbers stay with their lanes.
+// The lanes, the cursor at `here` (the frame recording goes on from):
 //   - on the kept lane: it's cut there and becomes the recorded history; the
 //     recorded one, whole, is the kept lane now (the two swap, nothing copied).
-//   - on the recorded lane: it's cut there. The only lane, with a state after
-//     the cursor and `keep`: copied whole into the kept lane first (1, and
-//     what's played on is 2).
+//   - on the recorded lane with a state after the cursor and `keep`: the
+//     history is copied whole into the kept lane first (the old kept lane
+//     goes), then cut.
+//   - on the recorded lane otherwise: just cut; the kept lane stays, whole
+//     (also when the cut is before the frame where they part).
 static void leave_future(CoreRewind* rewind, uint64_t here, bool keep)
 {
     RewindBuffer* recorded = &rewind->recorder.buffer;
@@ -745,23 +732,17 @@ static void leave_future(CoreRewind* rewind, uint64_t here, bool keep)
         RewindBuffer swap = *recorded;
         *recorded         = rewind->kept;
         rewind->kept      = swap;
-        rewind->kept_is_first = !rewind->kept_is_first;
         rewind->fork_frame = earlier(rewind->fork_frame, here);
         rewind->on_kept   = false;
         return;
     }
-    if (rewind->has_kept)
-    {
-        rewind->fork_frame = earlier(rewind->fork_frame, here);
-    }
-    else if (keep && future_ahead(rewind))
+    if (keep && future_ahead(rewind))
     {
         bool ready = rewind->kept.arena != nullptr || rewind_buffer_create(&rewind->kept, &recorded->config);
         uint64_t started = SDL_GetTicksNS();
         if (ready && rewind_buffer_copy(&rewind->kept, recorded))
         {
             rewind->has_kept   = true;
-            rewind->kept_is_first = true;   // the fork is 2
             rewind->fork_frame = here;
             host_log(LogLevel::info, "Rewind: the future after frame %llu kept as a lane (%zu MB copied in %.1f ms)",
                      static_cast<unsigned long long>(here), rewind_buffer_bytes_used(recorded) >> 20,
@@ -771,7 +752,12 @@ static void leave_future(CoreRewind* rewind, uint64_t here, bool keep)
         {
             host_log(LogLevel::warning, "Rewind: no memory for a kept lane, the future after frame %llu is dropped",
                      static_cast<unsigned long long>(here));
+            rewind->has_kept = false;
         }
+    }
+    else if (rewind->has_kept)
+    {
+        rewind->fork_frame = earlier(rewind->fork_frame, here);
     }
     rewind_buffer_truncate(recorded, &rewind->cursor);
 }
