@@ -51,9 +51,13 @@ endif()
 
 # The target cores are downloaded for (core_index_build_target), named as
 # multitap-org/cores builds them. "" where there's no build of the cores.
+# Android: only arm64-v8a has cores built so far; the other ABIs (armeabi-v7a,
+# x86_64) get none rather than arm64 cores they couldn't load.
 set(MULTITAP_CORE_TARGET "")
-if(ANDROID)
+if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
     set(MULTITAP_CORE_TARGET "android-arm64-v8a")
+elseif(ANDROID)
+    set(MULTITAP_CORE_TARGET "")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     set(MULTITAP_CORE_TARGET "linux-x86_64")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
