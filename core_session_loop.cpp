@@ -215,7 +215,10 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
         {
             break;
         }
-        if (session->rewind != nullptr)
+        // Linked to a second console: no rewind (it can't go back alone),
+        // and no recording or AUTO measuring meanwhile.
+        bool rewinds = session->rewind != nullptr && !libretro_host_linked(session->host);
+        if (rewinds)
         {
             core_rewind_before_frame(session->rewind, &input);
         }
@@ -223,7 +226,7 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
         uint64_t frame_ns = SDL_GetTicksNS() - frame_started;
         session->stats.frames++;
         session->stats.run_ns += frame_ns;
-        if (session->rewind != nullptr)
+        if (rewinds)
         {
             core_rewind_after_frame(session->rewind, frame_ns);
         }
