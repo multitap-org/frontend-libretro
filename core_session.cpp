@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 
 #include "app_shell.h"
+#include "archive.h"
 #include "content_archive.h"
 
 void core_session_set_message(CoreSession* session, const char* format, ...)
@@ -84,13 +85,22 @@ void core_session_destroy(CoreSession* session, AppShell* shell)
 // ---------------------------------------------------------------------------
 
 // The content folder's name ("Super Nintendo" for ".../Super Nintendo/smw.sfc"),
-// the core options' folder layer.
+// the core options' folder layer. A game inside an archive is in the
+// archive's folder, whatever folder inside it holds the game
+// (".../Super Nintendo/pack.zip#roms/smw.sfc": "Super Nintendo", not
+// "pack.zip#roms").
 static void folder_name(const char* content_path, char* out, size_t out_size)
 {
     out[0] = '\0';
     if (content_path == nullptr)
     {
         return;
+    }
+    std::string archive;
+    std::string inside;
+    if (archive_split_path(content_path, &archive, &inside))
+    {
+        content_path = archive.c_str();
     }
     const char* end = std::strrchr(content_path, '/');
     if (end == nullptr || end == content_path)
