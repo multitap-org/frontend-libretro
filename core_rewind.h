@@ -162,6 +162,10 @@ bool core_rewind_recording(const CoreRewind* rewind);
 // libretro_host_run_frame with the input it'll get, after with how long it took.
 void core_rewind_before_frame(CoreRewind* rewind, const LibretroInputState* input);
 void core_rewind_after_frame(CoreRewind* rewind, uint64_t frame_ns);
+// The game ran a frame without the history (linked: nothing records then):
+// the next recorded frame takes a state first, as after a state load, so the
+// DVR never replays later input on the state from before.
+void core_rewind_ran_unrecorded(CoreRewind* rewind);
 
 // The DVR. Open: false if there's nothing to go back to. The cursor starts at
 // the newest state; the screen keeps the live picture until it moves.

@@ -277,6 +277,14 @@ static void restart_for_size(CoreRewind* rewind, size_t size)
 // Around each frame
 // ---------------------------------------------------------------------------
 
+void core_rewind_ran_unrecorded(CoreRewind* rewind)
+{
+    if (core_rewind_recording(rewind) && rewind->has_state)
+    {
+        rewind->force_state = true;
+    }
+}
+
 void core_rewind_before_frame(CoreRewind* rewind, const LibretroInputState* input)
 {
     if (!core_rewind_recording(rewind) || rewind->dvr_open)

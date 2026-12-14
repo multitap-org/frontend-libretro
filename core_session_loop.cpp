@@ -230,6 +230,10 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
         {
             core_rewind_after_frame(session->rewind, frame_ns);
         }
+        else if (session->rewind != nullptr)
+        {
+            core_rewind_ran_unrecorded(session->rewind);   // its next state starts afresh
+        }
 
         if (session->host->shutdown_requested)
         {
