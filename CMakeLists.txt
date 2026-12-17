@@ -45,6 +45,15 @@ if(MULTITAP_CORE_UPDATER AND TARGET frontend_download)
     target_link_libraries(frontend_libretro PUBLIC frontend_download)
     message(STATUS "frontend-libretro: core downloader on")
 else()
+    # Asked for but not buildable: stop here, never a build that silently has
+    # no downloads (a clean Ubuntu without libcurl's headers got "CORE
+    # DOWNLOADS AREN'T PART OF THIS BUILD", 2026-12-17). The web build has no
+    # downloader by design.
+    if(MULTITAP_CORE_UPDATER AND NOT EMSCRIPTEN)
+        message(FATAL_ERROR "frontend-libretro: the core downloader needs frontend_download, which needs libcurl's "
+                            "headers on Linux (Debian / Ubuntu: libcurl4-openssl-dev; tools/build-linux.sh --deps "
+                            "installs it). Or pass -DMULTITAP_CORE_UPDATER=OFF for a build without core downloads.")
+    endif()
     target_sources(frontend_libretro PRIVATE core_updater_none.cpp)
     message(STATUS "frontend-libretro: core downloader off")
 endif()
