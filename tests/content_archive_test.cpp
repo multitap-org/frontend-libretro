@@ -12,17 +12,7 @@
 
 #include "content_archive.h"
 #include "host_fs.h"
-
-static int g_failures = 0;
-
-static void check(bool condition, const char* what)
-{
-    if (!condition)
-    {
-        std::printf("FAIL %s\n", what);
-        g_failures++;
-    }
-}
+#include "test_check.h"
 
 static LibretroCoreInfo core_with(const char* extensions, bool block_extract)
 {
@@ -127,11 +117,5 @@ int main(int argc, char** argv)
     test_game_name();
     test_resolve(argv[1], argv[2]);
 
-    if (g_failures == 0)
-    {
-        std::printf("content archive: all checks passed\n");
-        return 0;
-    }
-    std::printf("content archive: %d check(s) failed\n", g_failures);
-    return 1;
+    return test_result("content archive");
 }

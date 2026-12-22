@@ -16,17 +16,7 @@
 #include "core_catalog.h"
 #include "core_session.h"
 #include "host_fs.h"
-
-static int g_failures = 0;
-
-static void check(bool condition, const char* what)
-{
-    if (!condition)
-    {
-        std::printf("FAIL %s\n", what);
-        g_failures++;
-    }
-}
+#include "test_check.h"
 
 // What the test core declares (deps/libretro/host-libretro/tests/test_core.cpp).
 static void check_test_core_subsystems(const CoreCatalog* catalog, const char* when)
@@ -338,11 +328,5 @@ int main(int argc, char** argv)
     test_error_codes(argv[2], argv[3]);
     test_cache_without_codes(argv[1], argv[2], argv[3]);
     test_special_game_name();
-    if (g_failures == 0)
-    {
-        std::printf("core catalog: all checks passed\n");
-        return 0;
-    }
-    std::printf("core catalog: %d check(s) failed\n", g_failures);
-    return 1;
+    return test_result("core catalog");
 }

@@ -3,21 +3,10 @@
 // the same is not a change, and another core's entries are left alone.
 // Exit code 0 = all checks passed. Each failure is printed.
 
-#include <cstdio>
 #include <string>
 
 #include "core_options_cache.h"
-
-static int g_failures = 0;
-
-static void check(bool condition, const char* what)
-{
-    if (!condition)
-    {
-        std::printf("FAIL %s\n", what);
-        g_failures++;
-    }
-}
+#include "test_check.h"
 
 static retro_core_option_v2_category CATEGORIES[] = {
     {"system", "System", "Console settings."},
@@ -91,11 +80,5 @@ int main()
     check(cached.size() == 2, "another core's entries are untouched");
 
     libretro_options_free(&options);
-    if (g_failures == 0)
-    {
-        std::printf("core options cache: all checks passed\n");
-        return 0;
-    }
-    std::printf("core options cache: %d check(s) failed\n", g_failures);
-    return 1;
+    return test_result("core options cache");
 }

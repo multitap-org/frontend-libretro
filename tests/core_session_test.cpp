@@ -24,17 +24,7 @@
 #include "host_fs.h"
 #include "host_log.h"
 #include "libretro_host.h"
-
-static int g_failures = 0;
-
-static void check(bool condition, const char* what)
-{
-    if (!condition)
-    {
-        std::printf("FAIL %s\n", what);
-        g_failures++;
-    }
-}
+#include "test_check.h"
 
 static void test_start_errors(const char* core_path)
 {
@@ -138,9 +128,5 @@ int main(int argc, char** argv)
 #if !defined(_WIN32)
     test_unreadable_state(argv[1], &scratch);
 #endif
-    if (g_failures == 0)
-    {
-        std::printf("core session: all checks passed\n");
-    }
-    return g_failures == 0 ? 0 : 1;
+    return test_result("core session");
 }

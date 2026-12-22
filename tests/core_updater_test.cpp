@@ -14,17 +14,7 @@
 #include "core_updater.h"
 #include "host_fs.h"
 #include "net_http.h"
-
-static int32_t failures = 0;
-
-static void check(bool condition, const char* what)
-{
-    if (!condition)
-    {
-        std::printf("FAIL: %s\n", what);
-        failures++;
-    }
-}
+#include "test_check.h"
 
 // The throwaway key the test sites are signed with.
 static const char* const TEST_KEYS[] = {
@@ -216,10 +206,5 @@ int main(int argc, char** argv)
 
     core_updater_shutdown(&updater);
     net_http_shutdown();
-    if (failures == 0)
-    {
-        std::printf("core updater: all checks passed\n");
-        return 0;
-    }
-    return 1;
+    return test_result("core updater");
 }

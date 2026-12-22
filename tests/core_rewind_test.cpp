@@ -27,17 +27,7 @@
 #include "core_rewind.h"
 #include "host_log.h"
 #include "libretro_host.h"
-
-static int g_failures = 0;
-
-static void check(bool condition, const char* what)
-{
-    if (!condition)
-    {
-        std::printf("FAIL %s\n", what);
-        g_failures++;
-    }
-}
+#include "test_check.h"
 
 // The game at every frame, as played (the test core's 8-byte state).
 static std::vector<uint64_t> g_expected;
@@ -566,11 +556,5 @@ int main(int argc, char** argv)
 
     libretro_host_unload_core(host);
     delete host;
-    if (g_failures == 0)
-    {
-        std::printf("core rewind: all checks passed\n");
-        return 0;
-    }
-    std::printf("core rewind: %d checks failed\n", g_failures);
-    return 1;
+    return test_result("core rewind");
 }
