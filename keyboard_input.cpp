@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "host_utf8.h"
 #include "text_input.h"
 
 // ---------------------------------------------------------------------------
@@ -123,50 +124,6 @@ static uint16_t retro_modifiers(SDL_Keymod mod)
     return result;
 }
 
-// Next UTF-8 code point from *text (advanced past it); 0 at the end.
-// Invalid bytes come out as U+FFFD instead of being skipped silently.
-static uint32_t next_code_point(const char** text)
-{
-    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(*text);
-    if (bytes[0] == 0)
-    {
-        return 0;
-    }
-    uint32_t code = bytes[0];
-    size_t length = 1;
-    if (code >= 0xF0 && code < 0xF8)
-    {
-        code &= 0x07u;
-        length = 4;
-    }
-    else if (code >= 0xE0 && code < 0xF0)
-    {
-        code &= 0x0Fu;
-        length = 3;
-    }
-    else if (code >= 0xC0 && code < 0xE0)
-    {
-        code &= 0x1Fu;
-        length = 2;
-    }
-    else if (code >= 0x80)
-    {
-        *text += 1;   // a continuation or invalid lead byte on its own
-        return 0xFFFDu;
-    }
-    for (size_t i = 1; i < length; i++)
-    {
-        if ((bytes[i] & 0xC0u) != 0x80u)
-        {
-            *text += i;
-            return 0xFFFDu;
-        }
-        code = (code << 6) | (bytes[i] & 0x3Fu);
-    }
-    *text += length;
-    return code;
-}
-
 // ---------------------------------------------------------------------------
 // Public functions
 // ---------------------------------------------------------------------------
@@ -207,7 +164,7 @@ void keyboard_input_handle_event(KeyboardInput* keyboard, const SDL_Event* event
     {
         uint16_t modifiers = retro_modifiers(SDL_GetModState());
         const char* text = event->text.text;
-        for (uint32_t character = next_code_point(&text); character != 0; character = next_code_point(&text))
+        for (uint32_t character = host_utf8_next(&text); character != 0; character = host_utf8_next(&text))
         {
             libretro_host_keyboard_event(host, true, RETROK_UNKNOWN, character, modifiers);
         }
