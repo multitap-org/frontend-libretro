@@ -58,6 +58,10 @@ struct CoreIndex
 // "android-arm64-v8a", ...; set by CMake), "" if the build has none.
 const char* core_index_build_target();
 
+// A core file's name ends in .so, .dll or .dylib: what the downloader may
+// install and what the catalog's scan lists.
+bool core_index_is_core_file_name(const char* name);
+
 // Parses an index. Entries missing a needed field, with a file name that
 // isn't a plain file name, or for another target are logged and skipped.
 // False (logged) if the index is for another target than `target`.

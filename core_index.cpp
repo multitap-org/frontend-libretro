@@ -36,10 +36,16 @@ static CoreType type_of(const std::string& value)
     return CoreType::experimental;
 }
 
-static bool ends_with(const std::string& text, const char* suffix)
+static bool ends_with(const char* text, const char* suffix)
 {
-    size_t length = std::strlen(suffix);
-    return text.size() > length && text.compare(text.size() - length, length, suffix) == 0;
+    size_t text_length = std::strlen(text);
+    size_t suffix_length = std::strlen(suffix);
+    return text_length >= suffix_length && std::strcmp(text + text_length - suffix_length, suffix) == 0;
+}
+
+bool core_index_is_core_file_name(const char* name)
+{
+    return ends_with(name, ".so") || ends_with(name, ".dll") || ends_with(name, ".dylib");
 }
 
 // A name a core may be installed under: no folders, no "..", nothing hidden,
@@ -52,7 +58,7 @@ static bool plain_file_name(const std::string& name)
     {
         return false;
     }
-    if (!ends_with(name, ".so") && !ends_with(name, ".dll") && !ends_with(name, ".dylib"))
+    if (!core_index_is_core_file_name(name.c_str()))
     {
         return false;
     }

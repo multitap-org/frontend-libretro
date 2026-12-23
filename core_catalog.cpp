@@ -12,6 +12,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "core_index.h"   // core_index_is_core_file_name
 #include "host_fs.h"
 
 // ---------------------------------------------------------------------------
@@ -499,18 +500,6 @@ static void marker_handle(CoreCatalog* catalog)
 // Scan
 // ---------------------------------------------------------------------------
 
-static bool ends_with(const char* text, const char* suffix)
-{
-    size_t text_length = std::strlen(text);
-    size_t suffix_length = std::strlen(suffix);
-    return text_length >= suffix_length && std::strcmp(text + text_length - suffix_length, suffix) == 0;
-}
-
-static bool is_core_file(const char* name)
-{
-    return ends_with(name, ".so") || ends_with(name, ".dll") || ends_with(name, ".dylib");
-}
-
 // Usable cores first, by name (ignoring case), then the rest by file name.
 static int compare_entries(const CoreCatalogEntry* x, const CoreCatalogEntry* y)
 {
@@ -573,7 +562,7 @@ void core_catalog_scan(CoreCatalog* catalog, const LibretroHost* running)
     for (int i = 0; names != nullptr && i < file_count && found_count < CORE_CATALOG_MAX; i++)
     {
         CoreCatalogEntry* entry = &found[found_count];
-        if (!is_core_file(names[i]) || std::strlen(names[i]) >= sizeof(entry->file_name))
+        if (!core_index_is_core_file_name(names[i]) || std::strlen(names[i]) >= sizeof(entry->file_name))
         {
             continue;
         }
