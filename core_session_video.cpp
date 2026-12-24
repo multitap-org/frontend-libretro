@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "app_shell.h"
+#include "host_log.h"
 
 void core_session_destroy_texture(CoreSession* session, AppShell* shell)
 {
@@ -71,8 +72,8 @@ bool core_session_ensure_texture(CoreSession* session, AppShell* shell, uint32_t
         core_session_set_message(session, "Could not create a %ux%u texture for the core's video", new_width, new_height);
         return false;
     }
-    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Core video texture: %ux%u, %s", new_width, new_height,
-                session->host->native_pixel_formats ? "the core's own pixel format" : "converted to XRGB8888");
+    host_log(LogLevel::info, "Core video texture: %ux%u, %s", new_width, new_height,
+             session->host->native_pixel_formats ? "the core's own pixel format" : "converted to XRGB8888");
     return true;
 }
 

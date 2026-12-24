@@ -9,21 +9,20 @@
 // Files that aren't usable cores are cached too, with the reason, so they
 // aren't retried on every scan.
 //
-// Cache file: one block per core file,
+// Cache file (hosts-common's settings_file): one section per core file,
 //   [snes9x_libretro.so]
-//   size=3015784
-//   mtime=1762955160000000000
-//   usable=1
-//   error=                      why not usable, in English (the host's words)
-//   error_code=                 the same as LibretroCoreError's key ("core_error_cant_load"; "" usable)
-//   name=Snes9x
+//   size = 3015784
+//   mtime = 1762955160000000000
+//   usable = 1
+//   error =                     why not usable, in English (the host's words)
+//   error_code =                the same as LibretroCoreError's key ("core_error_cant_load"; "" usable)
+//   name = Snes9x
 //   ...
-// A cache written before error_code= still loads: the code comes from the
-// error text, and an entry whose text can't tell (a library the OS can't
-// load, or one missing a retro_* symbol, had one text) is peeked again.
+// A cache from another version of the format is ignored: every core is peeked
+// again once.
 //
 // Peeking runs the core's code in our process, so a core can crash the app.
-// Before each peek a marker file (the cache's path + ".peeking", one block
+// Before each peek a marker file (the cache's path + ".peeking", one section
 // like the cache's) names the core, and it is removed when the peek returns.
 // The next scan that finds one records that core as not usable ("crashed the
 // app while it was being inspected", LibretroCoreError::crashed) and does not

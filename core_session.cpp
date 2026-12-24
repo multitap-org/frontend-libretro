@@ -15,6 +15,7 @@
 #include "app_shell.h"
 #include "archive.h"
 #include "content_archive.h"
+#include "host_log.h"
 
 void core_session_set_message(CoreSession* session, const char* format, ...)
 {
@@ -23,7 +24,7 @@ void core_session_set_message(CoreSession* session, const char* format, ...)
     std::vsnprintf(session->message, sizeof(session->message), format, args);
     va_end(args);
     session->message_key = "";
-    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "%s", session->message);
+    host_log(LogLevel::info, "%s", session->message);
 }
 
 bool core_session_create(CoreSession* session)
@@ -45,10 +46,10 @@ void core_session_stop(CoreSession* session, AppShell* shell)
     {
         // How the session's pacing went: missed refreshes, catch-up frames,
         // audio underruns (what a log is read for after a stuttery run).
-        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Session: %llu missed refreshes, %llu frames caught up, %llu audio underruns",
-                    static_cast<unsigned long long>(session->timing.missed_total),
-                    static_cast<unsigned long long>(session->timing.caught_up_total),
-                    static_cast<unsigned long long>(session->audio.underruns));
+        host_log(LogLevel::info, "Session: %llu missed refreshes, %llu frames caught up, %llu audio underruns",
+                 static_cast<unsigned long long>(session->timing.missed_total),
+                 static_cast<unsigned long long>(session->timing.caught_up_total),
+                 static_cast<unsigned long long>(session->audio.underruns));
     }
     session->timing.missed_total = 0;
     session->timing.caught_up_total = 0;
@@ -143,7 +144,7 @@ bool core_session_set_option(CoreSession* session, CoreOptionLayer layer, const 
     {
         return false;
     }
-    if (!core_options_store_set(session->option_store, layer, key, value, option->values[option->default_index]))
+    if (!core_options_store_set(session->option_store, layer, key, value, option->values[option->default_index].c_str()))
     {
         return false;
     }
@@ -161,7 +162,7 @@ bool core_session_reset_option(CoreSession* session, CoreOptionLayer layer, cons
     core_options_store_reset(session->option_store, layer, key);
     const char* effective = core_options_store_get(session->option_store, key, nullptr);
     return libretro_host_set_option(session->host, key,
-                                    effective != nullptr ? effective : option->values[option->default_index]);
+                                    effective != nullptr ? effective : option->values[option->default_index].c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -185,8 +186,8 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
         core_options_store_effective(session->option_store, &saved);
         if (session->skip_stored_options_once)
         {
-            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Core options: starting with the core's defaults (%u stored value(s) kept, not used)",
-                        static_cast<unsigned>(saved.size()));
+            host_log(LogLevel::info, "Core options: starting with the core's defaults (%u stored value(s) kept, not used)",
+                     static_cast<unsigned>(saved.size()));
             saved.clear();
         }
     }
@@ -220,8 +221,8 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     }
     if (!saved.empty())
     {
-        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Core options: %u stored value(s) for this core / folder / game",
-                    static_cast<unsigned>(saved.size()));
+        host_log(LogLevel::info, "Core options: %u stored value(s) for this core / folder / game",
+                 static_cast<unsigned>(saved.size()));
     }
     session->options_serial = 0;
     core_session_cache_options(session);   // declared in retro_set_environment
@@ -314,7 +315,7 @@ bool core_session_special_game_name(const char* const* content_paths, uint32_t c
         return false;
     }
     out[0] = '\0';
-    size_t used = 0;
+    std::vector<std::string> names;
     for (uint32_t i = 0; i < content_count; i++)
     {
         char name[LIBRETRO_PATH_MAX] = {};
@@ -324,18 +325,11 @@ bool core_session_special_game_name(const char* const* content_paths, uint32_t c
         }
         if (!content_archive_game_name(content_paths[i], name, sizeof(name)))
         {
-            out[0] = '\0';
             return false;
         }
-        int written = std::snprintf(out + used, out_size - used, "%s%s", used > 0 ? " + " : "", name);
-        if (written < 0 || static_cast<size_t>(written) >= out_size - used)
-        {
-            out[0] = '\0';
-            return false;
-        }
-        used += static_cast<size_t>(written);
+        names.push_back(name);
     }
-    return used > 0;
+    return libretro_join_game_names(&names, out, out_size);
 }
 
 bool core_session_start_special(CoreSession* session, AppShell* shell, const char* core_path, const char* subsystem,

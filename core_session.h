@@ -174,8 +174,8 @@ bool core_session_start_special(CoreSession* session, AppShell* shell, const cha
                                 const char* const* content_paths, uint32_t content_count);
 
 // The name a subsystem start goes by (core options' game layer, lists): the
-// names of the files given (content_archive_game_name) joined with " + ",
-// "SGB + Tetris". False if none is given or it doesn't fit.
+// names of the files given (content_archive_game_name) joined as the host
+// joins them for the savestates (libretro_join_game_names), "SGB + Tetris". False if none is given or it doesn't fit.
 bool core_session_special_game_name(const char* const* content_paths, uint32_t content_count, char* out, size_t out_size);
 
 // Changes a core option at `layer` (kept in option_store; a value equal to

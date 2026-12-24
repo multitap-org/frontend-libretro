@@ -57,13 +57,13 @@ const char* core_updater_key_hex(int32_t index)
 // Helpers
 // ---------------------------------------------------------------------------
 
-static bool starts_with(const std::string& text, const char* prefix)
+static bool starts_with(const char* text, const char* prefix)
 {
-    return text.compare(0, std::strlen(prefix), prefix) == 0;
+    return std::strncmp(text, prefix, std::strlen(prefix)) == 0;
 }
 
 // https:// always; http:// and file:// only for development.
-static bool url_allowed(const std::string& url, bool allow_insecure)
+static bool url_allowed(const char* url, bool allow_insecure)
 {
     if (starts_with(url, "https://"))
     {
@@ -73,13 +73,13 @@ static bool url_allowed(const std::string& url, bool allow_insecure)
 }
 
 // An index URL: absolute, or relative to the site ("v1/linux-x86_64/x.zip").
-static std::string resolve_url(const CoreUpdaterWorker* worker, const std::string& url)
+static std::string resolve_url(const CoreUpdaterWorker* worker, const std::string* url)
 {
-    if (url.find("://") != std::string::npos)
+    if (url->find("://") != std::string::npos)
     {
-        return url;
+        return *url;
     }
-    return worker->base_url + "/" + url;
+    return worker->base_url + "/" + *url;
 }
 
 static std::string installed_path(const CoreUpdater* updater)
@@ -101,12 +101,11 @@ static void worker_fail(CoreUpdaterWorker* worker, const char* format, const cha
 
 // One download, waiting for it here (the job runs on its own thread so the
 // main thread can read its progress and cancel it).
-static bool worker_download(CoreUpdaterWorker* worker, const std::string& url, const std::string& path,
-                            int64_t max_bytes)
+static bool worker_download(CoreUpdaterWorker* worker, const char* url, const char* path, int64_t max_bytes)
 {
     if (!url_allowed(url, worker->allow_insecure))
     {
-        worker_fail(worker, "refused (not HTTPS): %s", url.c_str());
+        worker_fail(worker, "refused (not HTTPS): %s", url);
         return false;
     }
     if (SDL_GetAtomicInt(&worker->cancel) != 0)
@@ -114,7 +113,7 @@ static bool worker_download(CoreUpdaterWorker* worker, const std::string& url, c
         worker_fail(worker, "%s", "cancelled");
         return false;
     }
-    net_http_job_start(&worker->job, url.c_str(), path.c_str(), max_bytes);
+    net_http_job_start(&worker->job, url, path, max_bytes);
     NetHttpState state = net_http_job_finish(&worker->job);
     if (state == NetHttpState::done)
     {
@@ -136,8 +135,8 @@ static void worker_refresh(CoreUpdaterWorker* worker)
     std::string url       = worker->base_url + "/v1/index/" + worker->target + ".cfg";
     std::string index     = worker->work_dir + "/" + worker->target + ".cfg";
     std::string signature = index + ".sig";
-    if (!worker_download(worker, url, index, INDEX_MAX_BYTES) ||
-        !worker_download(worker, url + ".sig", signature, SIGNATURE_MAX_BYTES))
+    if (!worker_download(worker, url.c_str(), index.c_str(), INDEX_MAX_BYTES) ||
+        !worker_download(worker, (url + ".sig").c_str(), signature.c_str(), SIGNATURE_MAX_BYTES))
     {
         return;
     }
@@ -153,15 +152,16 @@ static void worker_refresh(CoreUpdaterWorker* worker)
         worker_fail(worker, "can't read the downloaded index in %s", worker->work_dir.c_str());
         return;
     }
-    SignatureResult result = signature_verify(worker->keys, worker->key_count, index_data, index_size,
-                                              reinterpret_cast<const char*>(sig_data), sig_size);
+    // Bytes to chars: same representation, through void* (STYLE.md: no reinterpret_cast).
+    const char* index_text = static_cast<const char*>(static_cast<const void*>(index_data));
+    const char* sig_text   = static_cast<const char*>(static_cast<const void*>(sig_data));
+    SignatureResult result = signature_verify(worker->keys, worker->key_count, index_data, index_size, sig_text, sig_size);
     if (result != SignatureResult::ok)
     {
         // Nothing from an index that doesn't check out is used.
         worker_fail(worker, "the index's signature doesn't check out (%s)", signature_result_name(result));
     }
-    else if (!core_index_parse(&worker->index, reinterpret_cast<const char*>(index_data), index_size,
-                               worker->target.c_str()))
+    else if (!core_index_parse(&worker->index, index_text, index_size, worker->target.c_str()))
     {
         worker_fail(worker, "the index isn't for %s", worker->target.c_str());
     }
@@ -179,10 +179,10 @@ static void worker_refresh(CoreUpdaterWorker* worker)
     SDL_RemovePath(signature.c_str());
 }
 
-static bool hash_matches(const std::string& path, const std::string& expected)
+static bool hash_matches(const char* path, const char* expected)
 {
     char hash[FILE_HASH_SHA256_HEX];
-    return file_hash_sha256(path.c_str(), hash) && expected == hash;
+    return file_hash_sha256(path, hash) && std::strcmp(expected, hash) == 0;
 }
 
 static void worker_install(CoreUpdaterWorker* worker)
@@ -191,11 +191,11 @@ static void worker_install(CoreUpdaterWorker* worker)
     std::string zip = worker->work_dir + "/" + entry->file + ".zip";
     // The zip must be exactly the size the index says: a bigger one fails
     // while downloading, a different one fails the hash.
-    if (!worker_download(worker, resolve_url(worker, entry->url), zip, entry->size))
+    if (!worker_download(worker, resolve_url(worker, &entry->url).c_str(), zip.c_str(), entry->size))
     {
         return;
     }
-    if (!hash_matches(zip, entry->sha256))
+    if (!hash_matches(zip.c_str(), entry->sha256.c_str()))
     {
         SDL_RemovePath(zip.c_str());
         worker_fail(worker, "%s: the download doesn't match the index (SHA-256)", entry->name.c_str());
@@ -214,7 +214,7 @@ static void worker_install(CoreUpdaterWorker* worker)
         worker_fail(worker, "%s: can't extract the core from the zip", entry->name.c_str());
         return;
     }
-    if (!hash_matches(new_path, entry->library_sha256))
+    if (!hash_matches(new_path.c_str(), entry->library_sha256.c_str()))
     {
         SDL_RemovePath(new_path.c_str());
         worker_fail(worker, "%s: the core doesn't match the index (SHA-256)", entry->name.c_str());
@@ -305,7 +305,7 @@ bool core_updater_init(CoreUpdater* updater, const char* user_agent, const char*
         updater->message_is_error = true;
         return false;
     }
-    if (!url_allowed(updater->base_url, allow_insecure))
+    if (!url_allowed(updater->base_url.c_str(), allow_insecure))
     {
         updater->message = "the core server must be an https:// address";
         updater->message_is_error = true;
@@ -383,7 +383,7 @@ void core_updater_refresh(CoreUpdater* updater)
     }
 }
 
-static bool refuse(CoreUpdater* updater, const std::string& message)
+static bool refuse(CoreUpdater* updater, const char* message)
 {
     updater->message = message;
     updater->message_is_error = true;
@@ -408,11 +408,11 @@ bool core_updater_install(CoreUpdater* updater, int32_t entry, const char* runni
     const CoreIndexEntry* chosen = &updater->index.entries[static_cast<size_t>(entry)];
     if (is_running(chosen, running_file))
     {
-        return refuse(updater, chosen->name + " is running: close the game first");
+        return refuse(updater, (chosen->name + " is running: close the game first").c_str());
     }
     if (updater->free_only && !chosen->free)
     {
-        return refuse(updater, chosen->name + " isn't free-licensed: not offered in this build");
+        return refuse(updater, (chosen->name + " isn't free-licensed: not offered in this build").c_str());
     }
     updater->worker.entry = *chosen;
     updater->task_entry    = *chosen;
@@ -439,12 +439,12 @@ bool core_updater_remove(CoreUpdater* updater, int32_t entry, const char* runnin
     const CoreIndexEntry* chosen = &updater->index.entries[static_cast<size_t>(entry)];
     if (is_running(chosen, running_file))
     {
-        return refuse(updater, chosen->name + " is running: close the game first");
+        return refuse(updater, (chosen->name + " is running: close the game first").c_str());
     }
     std::string dest = updater->cores_dir + "/" + chosen->file;
     if (host_fs_exists(dest.c_str()) && !SDL_RemovePath(dest.c_str()))
     {
-        return refuse(updater, std::string("can't remove ") + chosen->file + ": " + SDL_GetError());
+        return refuse(updater, (std::string("can't remove ") + chosen->file + ": " + SDL_GetError()).c_str());
     }
     SDL_RemovePath((dest + ".old").c_str());
     settings_file_remove(&updater->installed, chosen->file.c_str(), "version");

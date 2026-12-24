@@ -23,13 +23,13 @@ static std::string value_of(const SettingsFile* file, const char* section, const
 
 // No type (indexes from before it existed) is main; a type this build doesn't
 // know yet is hidden like an experimental one rather than listed by default.
-static CoreType type_of(const std::string& value)
+static CoreType type_of(const std::string* value)
 {
-    if (value.empty() || value == "main")
+    if (value->empty() || *value == "main")
     {
         return CoreType::main;
     }
-    if (value == "legacy")
+    if (*value == "legacy")
     {
         return CoreType::legacy;
     }
@@ -52,19 +52,19 @@ bool core_index_is_core_file_name(const char* name)
 // and a shared library's extension (so never the updater's own record file,
 // installed.cfg, or a zip). The index is signed, but a mistake in it must
 // still never write outside the cores folder or over a file that isn't a core.
-static bool plain_file_name(const std::string& name)
+static bool plain_file_name(const std::string* name)
 {
-    if (name.empty() || name[0] == '.')
+    if (name->empty() || (*name)[0] == '.')
     {
         return false;
     }
-    if (!core_index_is_core_file_name(name.c_str()))
+    if (!core_index_is_core_file_name(name->c_str()))
     {
         return false;
     }
-    for (size_t i = 0; i < name.size(); i++)
+    for (size_t i = 0; i < name->size(); i++)
     {
-        char c = name[i];
+        char c = (*name)[i];
         bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                        c == '_' || c == '-' || c == '.';
         if (!allowed)
@@ -75,15 +75,15 @@ static bool plain_file_name(const std::string& name)
     return true;
 }
 
-static bool is_sha256(const std::string& text)
+static bool is_sha256(const std::string* text)
 {
-    if (text.size() != 64)
+    if (text->size() != 64)
     {
         return false;
     }
-    for (size_t i = 0; i < text.size(); i++)
+    for (size_t i = 0; i < text->size(); i++)
     {
-        char c = text[i];
+        char c = (*text)[i];
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
         {
             return false;
@@ -92,14 +92,14 @@ static bool is_sha256(const std::string& text)
     return true;
 }
 
-static int64_t to_size(const std::string& text)
+static int64_t to_size(const std::string* text)
 {
-    if (text.empty())
+    if (text->empty())
     {
         return 0;
     }
     char* end = nullptr;
-    long long value = std::strtoll(text.c_str(), &end, 10);
+    long long value = std::strtoll(text->c_str(), &end, 10);
     if (end == nullptr || *end != '\0' || value < 0)
     {
         return 0;
@@ -151,6 +151,8 @@ bool core_index_parse(CoreIndex* index, const char* text, size_t size, const cha
             host_log(LogLevel::warning, "core index: [%s] isn't for %s, skipped", section, target);
             continue;
         }
+        std::string type = value_of(&file, section, "type");
+        std::string zip_size = value_of(&file, section, "size");
         CoreIndexEntry entry;
         entry.core           = value_of(&file, section, "core");
         entry.name           = value_of(&file, section, "name");
@@ -159,16 +161,16 @@ bool core_index_parse(CoreIndex* index, const char* text, size_t size, const cha
         entry.commit         = value_of(&file, section, "commit");
         entry.license        = value_of(&file, section, "license");
         entry.free           = value_of(&file, section, "free") == "true";
-        entry.type           = type_of(value_of(&file, section, "type"));
+        entry.type           = type_of(&type);
         entry.systems        = value_of(&file, section, "systems");
         entry.url            = value_of(&file, section, "url");
         entry.sha256         = value_of(&file, section, "sha256");
-        entry.size           = to_size(value_of(&file, section, "size"));
+        entry.size           = to_size(&zip_size);
         entry.library_sha256 = value_of(&file, section, "library_sha256");
         entry.source_url     = value_of(&file, section, "source_url");
 
         if (entry.name.empty() || entry.url.empty() || entry.commit.empty() || entry.size <= 0 ||
-            !plain_file_name(entry.file) || !is_sha256(entry.sha256) || !is_sha256(entry.library_sha256))
+            !plain_file_name(&entry.file) || !is_sha256(&entry.sha256) || !is_sha256(&entry.library_sha256))
         {
             host_log(LogLevel::warning, "core index: [%s] is incomplete or invalid, skipped", section);
             continue;

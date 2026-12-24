@@ -5,11 +5,10 @@
 
 #include <cstring>
 
-#include <SDL3/SDL.h>
-
 #include "archive.h"
 #include "content_cache.h"
 #include "host_fs.h"
+#include "host_log.h"
 
 bool content_archive_core_takes_whole(const LibretroCoreInfo* core, const char* archive_path)
 {
@@ -80,12 +79,12 @@ bool content_archive_resolve(const char* content_path, const char* cache_directo
     }
     if (name.empty())
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Content: %s names an archive, not a file in it", content_path);
+        host_log(LogLevel::error, "Content: %s names an archive, not a file in it", content_path);
         return false;
     }
     if (cache_directory == nullptr || cache_directory[0] == '\0')
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Content: no cache folder to extract %s into", content_path);
+        host_log(LogLevel::error, "Content: no cache folder to extract %s into", content_path);
         return false;
     }
     return content_cache_extract(cache_directory, archive.c_str(), name.c_str(), load_path);

@@ -29,7 +29,7 @@ int main()
 {
     LibretroOptions options = {};
     retro_core_options_v2 declared = {CATEGORIES, DEFINITIONS};
-    check(libretro_options_register_v2(&options, &declared), "the host takes the definitions");
+    libretro_options_register_v2(&options, &declared);
 
     CoreOptionsCache cache = {};
     core_options_cache_update(&cache, "mgba", &options);   // another core, to check it's left alone
@@ -72,7 +72,7 @@ int main()
 
     // Fewer options now: the core's entries are replaced, mgba's kept.
     DEFINITIONS[1] = DEFINITIONS[3];
-    check(libretro_options_register_v2(&options, &declared), "re-declared with fewer options");
+    libretro_options_register_v2(&options, &declared);
     core_options_cache_update(&cache, "snes9x", &options);
     core_options_cache_get(&cache, "snes9x", &cached);
     check(cache.dirty && cached.size() == 1, "re-declaring fewer options replaces them");

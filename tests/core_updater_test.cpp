@@ -41,15 +41,15 @@ static void wait_idle(CoreUpdater* updater)
     }
 }
 
-static std::string read_text(const std::string& path)
+static std::string read_text(const char* path)
 {
     uint8_t* data = nullptr;
     size_t size = 0;
-    if (!host_fs_read_file(path.c_str(), &data, &size))
+    if (!host_fs_read_file(path, &data, &size))
     {
         return std::string();
     }
-    std::string text(reinterpret_cast<const char*>(data), size);
+    std::string text(static_cast<const char*>(static_cast<const void*>(data)), size);
     delete[] data;
     return text;
 }
@@ -104,7 +104,7 @@ int main(int argc, char** argv)
     check(!core_updater_install(&updater, fake, nullptr), "second task refused while busy");
     wait_idle(&updater);
     check(!updater.message_is_error, "install ok");
-    check(read_text(core) == "fake core version 1\n", "installed bytes");
+    check(read_text(core.c_str()) == "fake core version 1\n", "installed bytes");
     check(!host_fs_exists((core + ".new").c_str()), "no .new left");
     check(core_updater_status(&updater, fake) == CoreStatus::installed, "status installed");
     check(updater.cores_changed, "cores_changed set");
@@ -125,8 +125,8 @@ int main(int argc, char** argv)
     check(core_updater_status(&updater, fake) == CoreStatus::update, "update offered");
     check(core_updater_install(&updater, fake, nullptr), "update starts");
     wait_idle(&updater);
-    check(read_text(core) == "fake core version 2, a bit longer\n", "updated bytes");
-    check(read_text(core + ".old") == "fake core version 1\n", ".old is the previous one");
+    check(read_text(core.c_str()) == "fake core version 2, a bit longer\n", "updated bytes");
+    check(read_text((core + ".old").c_str()) == "fake core version 1\n", ".old is the previous one");
     check(core_updater_status(&updater, fake) == CoreStatus::installed, "up to date after update");
 
     // Remove: the core and its .old.
@@ -155,7 +155,7 @@ int main(int argc, char** argv)
         check(core_updater_install(&updater, fake, nullptr), "bad zip install starts");
         wait_idle(&updater);
         check(updater.message_is_error, "changed zip refused");
-        check(read_text(core) == "mine\n", "the core there is untouched");
+        check(read_text(core.c_str()) == "mine\n", "the core there is untouched");
         check(!host_fs_exists((core + ".new").c_str()), "no .new after a bad zip");
     }
 

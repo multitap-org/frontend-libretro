@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include "app_shell.h"
+#include "host_log.h"
 
 bool core_session_handle_event(CoreSession* session, AppShell* shell, const SDL_Event* event, bool keyboard_for_joypad)
 {
@@ -107,7 +108,7 @@ void core_session_update(CoreSession* session, AppShell* shell, bool keyboard_fo
     bool vsync = session->timing.effective == TimingMode::vsync;
     if (!app_shell_set_vsync(shell, vsync))
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not switch vsync %s", vsync ? "on" : "off");
+        host_log(LogLevel::error, "Could not switch vsync %s", vsync ? "on" : "off");
     }
     // DRC in both modes. Vsync: on top of display Hz / core fps. Exact: on top
     // of ratio 1, because the frame timer (SDL_GetTicksNS) and the audio device

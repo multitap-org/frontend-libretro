@@ -5,6 +5,8 @@
 
 #include <SDL3/SDL.h>
 
+#include "host_log.h"
+
 // The core's last frame, cropped and scaled (or not: native) as in
 // StateThumbnail, as a PNG.
 bool core_session_write_thumbnail(const LibretroVideoFrame* video, const StateThumbnail* thumbnail, const char* path)
@@ -74,7 +76,7 @@ bool core_session_write_thumbnail(const LibretroVideoFrame* video, const StateTh
     }
     if (!ok)
     {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Savestate thumbnail: could not write %s: %s", path, SDL_GetError());
+        host_log(LogLevel::warning, "Savestate thumbnail: could not write %s: %s", path, SDL_GetError());
     }
     SDL_DestroySurface(scaled);
     SDL_DestroySurface(cropped);

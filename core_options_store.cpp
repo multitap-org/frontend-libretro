@@ -5,7 +5,7 @@
 
 #include <cstring>
 
-#include <SDL3/SDL.h>
+#include "host_log.h"
 
 bool core_options_store_load(CoreOptionsStore* store, const char* path)
 {
@@ -24,24 +24,6 @@ bool core_options_store_save(CoreOptionsStore* store, const char* path)
     return true;
 }
 
-// A folder or game name as part of a section name: the file can't hold line
-// breaks, and outer blanks never read back (settings_file_set would refuse
-// every save of that game).
-static std::string section_text(const char* name)
-{
-    std::string text = name;
-    for (size_t i = 0; i < text.size(); i++)
-    {
-        if (text[i] == '\n' || text[i] == '\r' || text[i] == '\t')
-        {
-            text[i] = ' ';
-        }
-    }
-    size_t start = text.find_first_not_of(' ');
-    size_t end = text.find_last_not_of(' ');
-    return start == std::string::npos ? std::string() : text.substr(start, end - start + 1);
-}
-
 bool core_options_store_set_context(CoreOptionsStore* store, const char* core, const char* folder, const char* game)
 {
     store->core_section.clear();
@@ -53,12 +35,14 @@ bool core_options_store_set_context(CoreOptionsStore* store, const char* core, c
     }
     if (std::strchr(core, '/') != nullptr || std::strchr(core, '\n') != nullptr)
     {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Core options: core name \"%s\" can't be a section", core);
+        host_log(LogLevel::error, "Core options: core name \"%s\" can't be a section", core);
         return false;
     }
     store->core_section = core;
-    std::string folder_text = folder != nullptr ? section_text(folder) : std::string();
-    std::string game_text = game != nullptr ? section_text(game) : std::string();
+    // As text a section's name can hold: settings_file_set would refuse every
+    // save of a game whose name has a line break or outer blanks.
+    std::string folder_text = settings_file_flat_text(folder);
+    std::string game_text = settings_file_flat_text(game);
     if (!folder_text.empty())
     {
         store->directory_section = store->core_section + "/dir:" + folder_text;
@@ -246,12 +230,12 @@ void core_options_store_sections_of(const CoreOptionsStore* store, const char* c
     size_t length = std::strlen(core);
     for (size_t i = 0; i < store->file.sections.size(); i++)
     {
-        const std::string& name = store->file.sections[i].name;
-        bool own = name == core;
-        bool below = name.size() > length && name.compare(0, length, core) == 0 && name[length] == '/';
+        const std::string* name = &store->file.sections[i].name;
+        bool own = *name == core;
+        bool below = name->size() > length && name->compare(0, length, core) == 0 && (*name)[length] == '/';
         if ((own || below) && !store->file.sections[i].entries.empty())
         {
-            sections->push_back(name);
+            sections->push_back(*name);
         }
     }
 }

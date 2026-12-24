@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include <SDL3/SDL.h>
+#include "host_log.h"
 
 bool core_options_cache_load(CoreOptionsCache* cache, const char* path)
 {
@@ -25,25 +25,9 @@ bool core_options_cache_save(CoreOptionsCache* cache, const char* path)
 }
 
 // Does `name` belong to `core` ("core/<key>")?
-static bool section_of(const std::string& name, const char* core, size_t core_length)
+static bool section_of(const std::string* name, const char* core, size_t core_length)
 {
-    return name.size() > core_length + 1 && name.compare(0, core_length, core) == 0 && name[core_length] == '/';
-}
-
-// Text the file can hold: line breaks become spaces, outer spaces trimmed.
-static std::string flat(const char* text)
-{
-    std::string result = text != nullptr ? text : "";
-    for (size_t i = 0; i < result.size(); i++)
-    {
-        if (result[i] == '\n' || result[i] == '\r' || result[i] == '\t')
-        {
-            result[i] = ' ';
-        }
-    }
-    size_t start = result.find_first_not_of(' ');
-    size_t end = result.find_last_not_of(' ');
-    return start == std::string::npos ? std::string() : result.substr(start, end - start + 1);
+    return name->size() > core_length + 1 && name->compare(0, core_length, core) == 0 && (*name)[core_length] == '/';
 }
 
 static bool same_entries(const SettingsFileSection* a, const SettingsFileSection* b)
@@ -62,12 +46,18 @@ static bool same_entries(const SettingsFileSection* a, const SettingsFileSection
     return true;
 }
 
-static void add_entry(SettingsFileSection* section, const char* key, const std::string& value)
+static void add_entry(SettingsFileSection* section, const char* key, const char* value)
 {
     SettingsFileEntry entry = {};
     entry.key = key;
     entry.value = value;
     section->entries.push_back(entry);
+}
+
+// The same for a text the core wrote for people: as the file can hold it.
+static void add_text(SettingsFileSection* section, const char* key, const std::string* text)
+{
+    add_entry(section, key, settings_file_flat_text(text->c_str()).c_str());
 }
 
 // The section for one option, or false if its key or values can't be stored
@@ -77,43 +67,41 @@ static void add_entry(SettingsFileSection* section, const char* key, const std::
 static bool build_section(const char* core, const LibretroOptions* options, const LibretroOption* option,
                           SettingsFileSection* section)
 {
-    if (option->key == nullptr || option->key[0] == '\0' || option->key != flat(option->key))
+    if (option->key.empty() || option->key != settings_file_flat_text(option->key.c_str()))
     {
         return false;
     }
     section->name = std::string(core) + "/" + option->key;
     section->entries.clear();
-    add_entry(section, "label", flat(option->label != nullptr ? option->label : option->key));
-    for (uint32_t c = 0; option->category_key != nullptr && c < options->category_count; c++)
+    add_text(section, "label", &option->label);
+    for (size_t c = 0; !option->category_key.empty() && c < options->categories.size(); c++)
     {
-        if (std::strcmp(options->categories[c].key, option->category_key) == 0)
+        if (options->categories[c].key == option->category_key)
         {
-            add_entry(section, "category", flat(options->categories[c].label));
+            add_text(section, "category", &options->categories[c].label);
         }
     }
-    std::string info = flat(option->info);
-    if (!info.empty())
+    if (!settings_file_flat_text(option->info.c_str()).empty())
     {
-        add_entry(section, "info", info);
+        add_text(section, "info", &option->info);
     }
-    for (uint32_t v = 0; v < option->value_count; v++)
+    for (size_t v = 0; v < option->values.size(); v++)
     {
-        std::string value = option->values[v] != nullptr ? option->values[v] : "";
-        if (value != flat(value.c_str()))
+        if (option->values[v] != settings_file_flat_text(option->values[v].c_str()))
         {
             return false;   // the file would read it back differently
         }
     }
-    add_entry(section, "default", option->values[option->default_index]);
-    for (uint32_t v = 0; v < option->value_count; v++)
+    add_entry(section, "default", option->values[option->default_index].c_str());
+    for (size_t v = 0; v < option->values.size(); v++)
     {
         char key[32] = {};
-        std::snprintf(key, sizeof(key), "value%u", v + 1);
-        add_entry(section, key, option->values[v]);
-        if (option->value_labels[v] != nullptr && std::strcmp(option->value_labels[v], option->values[v]) != 0)
+        std::snprintf(key, sizeof(key), "value%zu", v + 1);
+        add_entry(section, key, option->values[v].c_str());
+        if (!option->value_labels[v].empty() && option->value_labels[v] != option->values[v])
         {
-            std::snprintf(key, sizeof(key), "label%u", v + 1);
-            add_entry(section, key, flat(option->value_labels[v]));
+            std::snprintf(key, sizeof(key), "label%zu", v + 1);
+            add_text(section, key, &option->value_labels[v]);
         }
     }
     return true;
@@ -126,7 +114,7 @@ void core_options_cache_update(CoreOptionsCache* cache, const char* core, const 
         return;
     }
     std::vector<SettingsFileSection> fresh;
-    for (uint32_t i = 0; i < options->count; i++)
+    for (size_t i = 0; i < options->options.size(); i++)
     {
         SettingsFileSection section = {};
         if (build_section(core, options, &options->options[i], &section))
@@ -135,8 +123,8 @@ void core_options_cache_update(CoreOptionsCache* cache, const char* core, const 
         }
         else
         {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Core options cache: %s has values the file can't hold; not cached",
-                        options->options[i].key);
+            host_log(LogLevel::warning, "Core options cache: %s has values the file can't hold; not cached",
+                     options->options[i].key.c_str());
         }
     }
 
@@ -145,7 +133,7 @@ void core_options_cache_update(CoreOptionsCache* cache, const char* core, const 
     std::vector<size_t> old;
     for (size_t i = 0; i < sections->size(); i++)
     {
-        if (section_of((*sections)[i].name, core, core_length))
+        if (section_of(&(*sections)[i].name, core, core_length))
         {
             old.push_back(i);
         }
@@ -175,13 +163,13 @@ void core_options_cache_cores(const CoreOptionsCache* cache, std::vector<std::st
     cores->clear();
     for (size_t i = 0; i < cache->file.sections.size(); i++)
     {
-        const std::string& name = cache->file.sections[i].name;
-        size_t slash = name.find('/');
+        const std::string* name = &cache->file.sections[i].name;
+        size_t slash = name->find('/');
         if (slash == std::string::npos || slash == 0)
         {
             continue;
         }
-        std::string core = name.substr(0, slash);
+        std::string core = name->substr(0, slash);
         bool known = false;
         for (size_t c = 0; c < cores->size(); c++)
         {
@@ -213,7 +201,7 @@ void core_options_cache_get(const CoreOptionsCache* cache, const char* core, std
     for (size_t i = 0; i < cache->file.sections.size(); i++)
     {
         const SettingsFileSection* section = &cache->file.sections[i];
-        if (!section_of(section->name, core, core_length))
+        if (!section_of(&section->name, core, core_length))
         {
             continue;
         }

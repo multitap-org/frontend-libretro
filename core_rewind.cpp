@@ -333,7 +333,9 @@ void core_rewind_before_frame(CoreRewind* rewind, const LibretroInputState* inpu
     }
     if (rewind->has_state)
     {
-        rewind_recorder_push_input(&rewind->recorder, reinterpret_cast<const uint8_t*>(input), rewind->frame);
+        // The struct as bytes, through void* (STYLE.md: no reinterpret_cast).
+        const uint8_t* bytes = static_cast<const uint8_t*>(static_cast<const void*>(input));
+        rewind_recorder_push_input(&rewind->recorder, bytes, rewind->frame);
     }
 }
 
