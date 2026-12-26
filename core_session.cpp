@@ -197,6 +197,7 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     config.core_options_version = session->options_version;
     config.language = session->language;
     config.saves_directory = session->saves_directory;
+    config.save_directory = session->saves_directory;   // the core's own files (melonDS DS's SD card) beside its SRAM
     config.states_directory = session->states_directory;
     config.system_directory = session->system_directory;
     config.saved_options = saved.data();
