@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
@@ -25,6 +26,16 @@
 #include "host_log.h"
 #include "libretro_host.h"
 #include "test_check.h"
+
+static void test_slowed_sound()
+{
+    const int16_t samples[4] = {0, 100, 10, -100};
+    std::vector<int16_t> slowed;
+    core_session_add_slowed(samples, 2, &slowed);
+    check(slowed.size() == 4 * CORE_SESSION_SLOW_MOTION && slowed[0] == 0 && slowed[1] == 100 && slowed[2] == 5 && slowed[3] == 0 &&
+              slowed[4] == 10 && slowed[5] == -100 && slowed[6] == 10 && slowed[7] == -100,
+          "slow motion: the sound twice as long, straight lines between its samples");
+}
 
 static void test_start_errors(const char* core_path)
 {
@@ -124,6 +135,7 @@ int main(int argc, char** argv)
     SDL_setenv_unsafe("MULTITAP_CONVERT_PIXELS", "1", 1);
     std::string scratch = argv[2];
     host_fs_make_directories(scratch.c_str());
+    test_slowed_sound();
     test_start_errors(argv[1]);
 #if !defined(_WIN32)
     test_unreadable_state(argv[1], &scratch);

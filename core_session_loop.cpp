@@ -90,6 +90,42 @@ bool core_session_fast_forwarding(const CoreSession* session)
     return core_session_running(session) && !session->paused && (session->fast_forward || session->fast_forward_held);
 }
 
+bool core_session_slow_motion(const CoreSession* session)
+{
+    bool dvr = session->rewind != nullptr && session->rewind->dvr_open;
+    return session->slow_motion_held && core_session_running(session) && !session->paused && !dvr &&
+           !core_session_fast_forwarding(session);
+}
+
+bool core_session_own_speed(const CoreSession* session)
+{
+    return !core_session_fast_forwarding(session) && !core_session_slow_motion(session);
+}
+
+double core_session_target_fps(const CoreSession* session)
+{
+    double fps = session->host->av_info.timing.fps;
+    return core_session_slow_motion(session) ? fps / static_cast<double>(CORE_SESSION_SLOW_MOTION) : fps;
+}
+
+void core_session_add_slowed(const int16_t* samples, size_t frames, std::vector<int16_t>* to)
+{
+    constexpr int32_t STEPS = static_cast<int32_t>(CORE_SESSION_SLOW_MOTION);
+    for (size_t i = 0; i < frames; i++)
+    {
+        const int16_t* pair = samples + i * 2;
+        const int16_t* next = i + 1 < frames ? pair + 2 : pair;
+        for (int32_t step = 0; step < STEPS; step++)
+        {
+            for (int32_t side = 0; side < 2; side++)
+            {
+                int32_t from = pair[side];
+                to->push_back(static_cast<int16_t>(from + (next[side] - from) * step / STEPS));
+            }
+        }
+    }
+}
+
 void core_session_update(CoreSession* session, AppShell* shell, bool keyboard_for_core)
 {
     keyboard_input_update(&session->keyboard, keyboard_for_core, session->host, &shell->text_input);
@@ -102,9 +138,9 @@ void core_session_update(CoreSession* session, AppShell* shell, bool keyboard_fo
     // Missed refreshes (and the catch-up frames for them) only count while
     // core frames run: a paused or minimized game has nothing to make up.
     bool minimized = (SDL_GetWindowFlags(shell->window) & SDL_WINDOW_MINIMIZED) != 0;
-    // Fast forward runs loops of its own length on purpose: not a missed refresh.
-    frame_timing_measure(&session->timing,
-                         running && !session->paused && !minimized && !core_session_fast_forwarding(session));
+    // Fast forward runs loops of its own length on purpose: not a missed
+    // refresh. Slow motion has nothing to catch up with.
+    frame_timing_measure(&session->timing, running && !session->paused && !minimized && core_session_own_speed(session));
     bool vsync = session->timing.effective == TimingMode::vsync;
     if (!app_shell_set_vsync(shell, vsync))
     {
@@ -115,7 +151,9 @@ void core_session_update(CoreSession* session, AppShell* shell, bool keyboard_fo
     // clock differ by tens of ppm, enough to drain or fill the queue in minutes.
     // DRC can be turned off in the frontend's settings (then only the base speed applies).
     audio_output_configure(&session->audio, &session->audio_config);
-    audio_output_set_speed(&session->audio, frame_timing_audio_ratio(&session->timing),
+    // In slow motion its sound lasts longer, played slower.
+    double slower = core_session_slow_motion(session) ? static_cast<double>(CORE_SESSION_SLOW_MOTION) : 1.0;
+    audio_output_set_speed(&session->audio, frame_timing_audio_ratio(&session->timing) / slower,
                            session->audio_config.rate_control);
 }
 
@@ -130,6 +168,16 @@ static uint64_t fast_forward_budget_ns(const CoreSession* session)
         rate = 60.0;
     }
     return static_cast<uint64_t>(CORE_SESSION_FAST_FORWARD_BUDGET * 1e9 / rate);
+}
+
+// Slow motion: the last core frame's sound goes out in as many parts as frames
+// due it lasts, one each, so the queue is fed as evenly as at the game's speed.
+static void push_slow_part(CoreSession* session, uint32_t part)
+{
+    size_t frames = session->host->audio.frames;
+    size_t from = frames * part / CORE_SESSION_SLOW_MOTION;
+    size_t to = frames * (part + 1) / CORE_SESSION_SLOW_MOTION;
+    audio_output_push(&session->audio, session->host->audio.samples + from * 2, to - from);
 }
 
 // The DVR is open: the game waits; PLAY runs the recorded frames, one per
@@ -179,6 +227,15 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
     }
     session->step_once = false;
 
+    bool slow = core_session_slow_motion(session);
+    uint32_t turn = slow ? session->slow_motion_turn : 0;
+    session->slow_motion_turn = slow ? (turn + 1) % CORE_SESSION_SLOW_MOTION : 0;
+    if (turn > 0)
+    {
+        push_slow_part(session, turn);
+        return CoreSessionFrame::skipped;
+    }
+
     LibretroInputState input = {};
     if (session->external_pads)
     {
@@ -208,7 +265,7 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
     libretro_host_set_fast_forward(session->host, fast);
     uint64_t loop_started = SDL_GetTicksNS();
     uint64_t budget = fast ? fast_forward_budget_ns(session) : 0;
-    uint32_t frames = 1 + (session->paused ? 0 : session->timing.catch_up_frames);
+    uint32_t frames = 1 + (session->paused || slow ? 0 : session->timing.catch_up_frames);
     for (uint32_t i = 0; fast || i < frames; i++)
     {
         uint64_t frame_started = SDL_GetTicksNS();
@@ -246,7 +303,15 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
         // A core may change its sample rate (SET_SYSTEM_AV_INFO): follow it first.
         // Single-stepping stays silent: one frame of audio after a gap is just a blip.
         audio_output_set_sample_rate(&session->audio, session->host->av_info.timing.sample_rate);
-        if (!session->paused && !fast)
+        if (slow)
+        {
+            push_slow_part(session, 0);
+            if (session->capture_audio)
+            {
+                core_session_add_slowed(session->host->audio.samples, session->host->audio.frames, &session->captured_audio);
+            }
+        }
+        else if (!session->paused && !fast)
         {
             audio_output_push(&session->audio, session->host->audio.samples, session->host->audio.frames);
             if (session->capture_audio && session->host->audio.frames > 0)

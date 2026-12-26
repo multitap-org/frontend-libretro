@@ -38,6 +38,10 @@ union SDL_Event;
 // picture of each loop is shown, and the core is told (GET_FASTFORWARDING).
 constexpr double CORE_SESSION_FAST_FORWARD_BUDGET = 0.75;
 
+// Slow motion: while on, a core frame runs once every this many frames due,
+// and its sound plays that much slower (and lower, as a tape's).
+constexpr uint32_t CORE_SESSION_SLOW_MOTION = 2;
+
 // What the session's frames cost, for debug UIs and benchmarks. Times are
 // wall-clock (SDL_GetTicksNS) totals since the core started.
 struct CoreSessionStats
@@ -119,6 +123,10 @@ struct CoreSession
     // core_session_handle_event). Ignored while paused.
     bool     fast_forward      = false;
     bool     fast_forward_held = false;
+    // Slow motion (CORE_SESSION_SLOW_MOTION): on while the frontend's key is
+    // held. Fast forward wins over it; ignored while paused.
+    bool     slow_motion_held  = false;
+    uint32_t slow_motion_turn  = 0;       // frames due since its last core frame; 0 = one runs now
 
     // The frontend's own input layer instead of the fixed controls
     // (core_session_set_pads): then the fixed controls, the session's
@@ -229,6 +237,16 @@ void core_session_update(CoreSession* session, AppShell* shell, bool keyboard_fo
 
 // True while fast-forwarding (toggle or held key; not while paused).
 bool core_session_fast_forwarding(const CoreSession* session);
+// True while in slow motion (not while paused, fast-forwarding or in the DVR).
+bool core_session_slow_motion(const CoreSession* session);
+// Neither of them: the loops run at the game's own pace (what may be measured).
+bool core_session_own_speed(const CoreSession* session);
+// The core frames a second meant to run now: the core's own rate, less in slow
+// motion (what a frame counter compares with).
+double core_session_target_fps(const CoreSession* session);
+// Adds `frames` stereo pairs to `to` at slow motion's speed, for whoever plays
+// them at the core's own rate (a streaming device).
+void core_session_add_slowed(const int16_t* samples, size_t frames, std::vector<int16_t>* to);
 
 // Runs one core frame if one is due (many while fast-forwarding): input (fixed controls, keyboard, and the
 // ports' cursors of `pointer` if not nullptr: mouse, pointer, lightgun), retro_run, audio, texture size.

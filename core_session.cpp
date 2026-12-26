@@ -65,6 +65,8 @@ void core_session_stop(CoreSession* session, AppShell* shell)
     session->step_once = false;
     session->fast_forward = false;
     session->fast_forward_held = false;
+    session->slow_motion_held = false;
+    session->slow_motion_turn = 0;
     session->stats = CoreSessionStats{};
 }
 
