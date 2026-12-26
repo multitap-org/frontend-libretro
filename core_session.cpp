@@ -15,6 +15,7 @@
 #include "app_shell.h"
 #include "archive.h"
 #include "content_archive.h"
+#include "host_fs.h"
 #include "host_log.h"
 
 void core_session_set_message(CoreSession* session, const char* format, ...)
@@ -169,6 +170,23 @@ bool core_session_reset_option(CoreSession* session, CoreOptionLayer layer, cons
 // Start
 // ---------------------------------------------------------------------------
 
+std::string core_session_saves_folder(SavesScope scope, const char* core, const char* folder, const char* game)
+{
+    switch (scope)
+    {
+        case SavesScope::off:
+            return "";
+        case SavesScope::folder:
+            // A drive's root ("Y:") or no content: the saves directory itself.
+            return std::strchr(folder, ':') != nullptr ? "" : folder;
+        case SavesScope::core:
+            return core;
+        case SavesScope::game:
+            return std::string(core) + "/" + (game[0] != '\0' ? game : core);
+    }
+    return core;
+}
+
 // Loads the core with the stored option values for this core, folder and
 // game (the host applies them as the core declares its options). `folder_of`
 // is the content path the folder layer comes from, `game` the game layer's
@@ -176,12 +194,12 @@ bool core_session_reset_option(CoreSession* session, CoreOptionLayer layer, cons
 static bool load_core(CoreSession* session, AppShell* shell, const char* core_path, const char* folder_of, const char* game)
 {
     std::vector<LibretroOptionValue> saved;
+    char core[256] = {};
+    char folder[LIBRETRO_PATH_MAX] = {};
+    libretro_core_short_name(core_path, core, sizeof(core));
+    folder_name(folder_of, folder, sizeof(folder));
     if (session->option_store != nullptr)
     {
-        char core[256] = {};
-        char folder[LIBRETRO_PATH_MAX] = {};
-        libretro_core_short_name(core_path, core, sizeof(core));
-        folder_name(folder_of, folder, sizeof(folder));
         core_options_store_set_context(session->option_store, core, folder, game != nullptr ? game : "");
         core_options_store_effective(session->option_store, &saved);
         if (session->skip_stored_options_once)
@@ -196,8 +214,22 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     LibretroHostConfig config = {};
     config.core_options_version = session->options_version;
     config.language = session->language;
+    // SCOPED SAVES: SRAM and the core's own files (melonDS DS's SD card) in
+    // the same folder, known before retro_set_environment: some cores ask
+    // for it there (Andrés, 2026-12-25).
+    std::string saves_folder = core_session_saves_folder(session->saves_scope, core, folder, game != nullptr ? game : "");
+    std::string save_directory = session->saves_directory;
+    if (!save_directory.empty() && !saves_folder.empty())
+    {
+        save_directory += "/" + saves_folder;
+    }
+    if (!save_directory.empty() && !host_fs_make_directories(save_directory.c_str()))
+    {
+        host_log(LogLevel::warning, "Could not make the saves folder %s", save_directory.c_str());
+    }
     config.saves_directory = session->saves_directory;
-    config.save_directory = session->saves_directory;   // the core's own files (melonDS DS's SD card) beside its SRAM
+    config.saves_folder = saves_folder.c_str();
+    config.save_directory = save_directory.c_str();
     config.states_directory = session->states_directory;
     config.system_directory = session->system_directory;
     config.saved_options = saved.data();

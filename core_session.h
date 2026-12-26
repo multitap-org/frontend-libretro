@@ -15,6 +15,7 @@
 //   core_session_wait(&session);                           Exact mode: sleep until the next frame
 
 #include <cstdint>
+#include <string>
 
 #include "audio_output.h"
 #include "core_options_cache.h"
@@ -54,12 +55,29 @@ enum class CoreSessionFrame
     shut_down,   // the core asked to shut down; the session stopped it
 };
 
+// SCOPED SAVES: the folder under the saves directory a game's SRAM and the
+// core's own files go in (Andrés, 2026-12-25). The core is told that folder
+// as its save directory before retro_set_environment.
+enum class SavesScope
+{
+    off,      // <saves>
+    folder,   // <saves>/<the content's folder name>: one folder for a system's games, whatever the core
+    core,     // <saves>/<core>
+    game,     // <saves>/<core>/<game>
+};
+
+// The folder under the saves directory for `scope` ("" = the saves
+// directory itself). `folder` is the content's folder name, `game` the
+// game's ("" without content: the core's name stands for it).
+std::string core_session_saves_folder(SavesScope scope, const char* core, const char* folder, const char* game);
+
 struct CoreSession
 {
     LibretroHost* host = nullptr;   // owned; allocated by core_session_create
 
     // Settings for the next start.
     char     saves_directory[LIBRETRO_PATH_MAX] = {};                     // SRAM ("" = not kept)
+    SavesScope saves_scope = SavesScope::core;                            // the folder in it (SCOPED SAVES)
     char     states_directory[LIBRETRO_PATH_MAX] = {};                    // savestates ("" = none)
     char     system_directory[LIBRETRO_PATH_MAX] = {};                    // BIOS etc. ("" = none)
     char     cache_directory[LIBRETRO_PATH_MAX] = {};                     // files extracted from archives ("" = none)
