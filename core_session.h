@@ -87,6 +87,7 @@ struct CoreSession
     char     cache_directory[LIBRETRO_PATH_MAX] = {};                     // files extracted from archives ("" = none)
     uint32_t options_version = LIBRETRO_CORE_OPTIONS_VERSION_MAX;         // reported to the core
     uint32_t language = 0;   // RETRO_LANGUAGE_* for GET_LANGUAGE (0 = English)
+    char     username[LIBRETRO_USERNAME_MAX] = {};   // GET_USERNAME: who plays here ("" = not answered)
 
     // The core's picture, uploaded once per new frame.
     VideoTexture texture         = {};   // texture.imgui_id: what ImGui draws, 0 = none

@@ -216,6 +216,7 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     LibretroHostConfig config = {};
     config.core_options_version = session->options_version;
     config.language = session->language;
+    config.username = session->username;
     // SCOPED SAVES: SRAM and the core's own files (melonDS DS's SD card) in
     // the same folder, known before retro_set_environment: some cores ask
     // for it there (Andrés, 2026-12-25).
