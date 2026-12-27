@@ -147,6 +147,19 @@ static void test_scrub(LibretroHost* host)
         replayed = replayed && core_rewind_dvr_tick(&rewind) && at_expected(host, 10 + i);
     }
     check(replayed, "scrub: PLAY replays the recorded frames");
+    check(!core_rewind_dvr_peek(&rewind, 30), "scrub: no peek while playing");
+    core_rewind_dvr_peek_end(&rewind);
+    check(rewind.playing && at_expected(host, 60), "scrub: ... and nothing moved");
+    core_rewind_dvr_set_playing(&rewind, false);
+
+    // A preview where PLAY stopped: there and back, and PLAY goes on.
+    check(core_rewind_dvr_peek(&rewind, 30) && at_expected(host, 31), "scrub: peek back");
+    core_rewind_dvr_peek_end(&rewind);
+    check(rewind.synced && at_expected(host, 60), "scrub: back where PLAY stopped");
+    check(core_rewind_dvr_peek(&rewind, 90) && at_expected(host, 91), "scrub: peek ahead");
+    core_rewind_dvr_peek_end(&rewind);
+    core_rewind_dvr_set_playing(&rewind, true);
+    check(core_rewind_dvr_tick(&rewind) && at_expected(host, 61), "scrub: PLAY goes on after a peek");
     core_rewind_dvr_set_playing(&rewind, false);
 
     // A: the present again, history untouched.
@@ -209,6 +222,10 @@ static void test_snapshots(LibretroHost* host)
     check(core_rewind_dvr_step(&rewind, -9), "snapshots: back nine");
     core_rewind_dvr_position(&rewind, &position);
     check(position.cursor == 0 && at_expected(host, 1), "snapshots: at the first snapshot");
+    check(core_rewind_dvr_peek(&rewind, 120) && at_expected(host, 121), "snapshots: peek ahead");
+    core_rewind_dvr_peek_end(&rewind);
+    core_rewind_dvr_position(&rewind, &position);
+    check(position.cursor == 0 && !rewind.synced && at_expected(host, 1), "snapshots: back at the first snapshot");
 
     // PLAY across both events and every snapshot: exact all the way.
     libretro_host_set_option(host, "test_core_speed", "normal");   // as it was at frame 0

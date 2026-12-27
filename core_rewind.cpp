@@ -628,6 +628,54 @@ bool core_rewind_dvr_seek(CoreRewind* rewind, uint64_t frame)
     return show(rewind);
 }
 
+bool core_rewind_dvr_peek(CoreRewind* rewind, uint64_t frame)
+{
+    if (!rewind->dvr_open || rewind->playing)
+    {
+        return false;
+    }
+    // Where PLAY stopped the core is the game itself, between two states: kept.
+    if (rewind->synced && !libretro_host_serialize_to(rewind->host, rewind->check, rewind->state_size))
+    {
+        return false;
+    }
+    rewind->peeking       = true;
+    rewind->peek_synced   = rewind->synced;
+    rewind->peek_position = rewind->cursor.position;
+    rewind->peek_frame    = cursor_record(rewind)->frame;
+    return core_rewind_dvr_seek(rewind, frame);
+}
+
+void core_rewind_dvr_peek_end(CoreRewind* rewind)
+{
+    if (!rewind->peeking)
+    {
+        return;
+    }
+    rewind->peeking = false;
+    if (!rewind->peek_synced)
+    {
+        core_rewind_dvr_seek(rewind, rewind->peek_frame);
+        return;
+    }
+    RewindBuffer* buffer = lane_buffer(rewind);
+    while (rewind->cursor.position > rewind->peek_position && rewind_cursor_back(buffer, &rewind->cursor))
+    {
+    }
+    while (rewind->cursor.position < rewind->peek_position && rewind_cursor_forward(buffer, &rewind->cursor))
+    {
+    }
+    // A frame from there for its picture (the last one shown is the preview's),
+    // then the game as it was.
+    libretro_host_unserialize(rewind->host, rewind->check, rewind->state_size);
+    LibretroInputState input = {};
+    std::memcpy(&input, rewind->cursor.input, sizeof(input));
+    libretro_host_set_input(rewind->host, &input);
+    libretro_host_run_frame(rewind->host);
+    libretro_host_unserialize(rewind->host, rewind->check, rewind->state_size);
+    rewind->synced = true;
+}
+
 void core_rewind_dvr_set_playing(CoreRewind* rewind, bool playing)
 {
     rewind->playing = rewind->dvr_open && playing;

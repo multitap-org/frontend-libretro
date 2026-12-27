@@ -140,7 +140,11 @@ struct CoreRewind
     bool         after_load = false;   // PLAY passed a savestate load: the next state isn't checked
     RewindCursor cursor     = {};
     uint8_t*     live       = nullptr;   // the game when the DVR opened (A)
-    uint8_t*     check      = nullptr;   // PLAY's determinism check
+    uint8_t*     check      = nullptr;   // PLAY's determinism check, or the game a peek left
+    bool         peeking    = false;     // between core_rewind_dvr_peek and its end
+    bool         peek_synced   = false;  // where it left: `synced`, the cursor's record and frame
+    uint32_t     peek_position = 0;
+    uint64_t     peek_frame    = 0;
     uint64_t     mismatches = 0;         // replayed states that differ from the recorded ones
     // The kept lane: its own history, created with the recorded one's config
     // at the first B that leaves a future (Andrés: the same size).
@@ -175,6 +179,11 @@ bool core_rewind_dvr_open(CoreRewind* rewind);
 bool core_rewind_dvr_step(CoreRewind* rewind, int32_t steps);
 // To the newest state at or before `frame`, shown.
 bool core_rewind_dvr_seek(CoreRewind* rewind, uint64_t frame);
+// The picture at the newest state at or before `frame`, then back to where the
+// DVR was, exactly, also where PLAY stopped (a preview). Not while playing.
+// core_rewind_dvr_peek_end always goes after it, whatever it returned.
+bool core_rewind_dvr_peek(CoreRewind* rewind, uint64_t frame);
+void core_rewind_dvr_peek_end(CoreRewind* rewind);
 // Y: PLAY on / off.
 void core_rewind_dvr_set_playing(CoreRewind* rewind, bool playing);
 // While playing, once per frame due: runs the next recorded frame (its
