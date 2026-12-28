@@ -15,7 +15,7 @@
 // (refresh or one install).
 //
 // The cores folder keeps installed.cfg: what we installed ([<file>] version,
-// commit, sha256), so "up to date" is known without peeking. A core already
+// commit, build, sha256), so "up to date" is known without peeking. A core already
 // there that we didn't install (dropped in by hand) is listed as such and is
 // only replaced when asked. Installing writes <file>.new next to the core and
 // renames it over the old one, which is kept as <file>.old (one step back).
@@ -154,3 +154,8 @@ CoreStatus core_updater_status(const CoreUpdater* updater, int32_t entry);
 
 // The version we installed for `file` ("" if none recorded).
 std::string core_updater_installed_version(const CoreUpdater* updater, const char* file);
+
+// The build id (CoreIndexEntry::build) we installed for `file`: "" for a core
+// put there by hand, one installed by an older piccolo or from an index
+// without build ids.
+std::string core_updater_installed_build(const CoreUpdater* updater, const char* file);

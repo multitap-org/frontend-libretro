@@ -68,3 +68,8 @@ std::string core_updater_installed_version(const CoreUpdater*, const char*)
 {
     return std::string();
 }
+
+std::string core_updater_installed_build(const CoreUpdater*, const char*)
+{
+    return std::string();
+}

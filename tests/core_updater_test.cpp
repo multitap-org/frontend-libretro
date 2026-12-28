@@ -109,6 +109,7 @@ int main(int argc, char** argv)
     check(core_updater_status(&updater, fake) == CoreStatus::installed, "status installed");
     check(updater.cores_changed, "cores_changed set");
     check(core_updater_installed_version(&updater, "fake_libretro.so") == "aaaaaaa", "installed version recorded");
+    check(core_updater_installed_build(&updater, "fake_libretro.so").empty(), "no build id from an index without one");
 
     // The running core and non-free cores in free-only builds are refused.
     check(!core_updater_install(&updater, fake, "fake_libretro.so"), "running core refused");
@@ -123,8 +124,18 @@ int main(int argc, char** argv)
     wait_idle(&updater);
     fake = find(&updater, "Fake");
     check(core_updater_status(&updater, fake) == CoreStatus::update, "update offered");
+    // The signed test sites have no build ids (their key is gone): give this
+    // entry one, as a newer index would.
+    updater.index.entries[static_cast<size_t>(fake)].build = "0123456789abcdef";
     check(core_updater_install(&updater, fake, nullptr), "update starts");
     wait_idle(&updater);
+    check(core_updater_installed_build(&updater, "fake_libretro.so") == "0123456789abcdef", "build id recorded");
+    check(init_site(&updater, "site2"), "init site2 again");
+    check(core_updater_installed_build(&updater, "fake_libretro.so") == "0123456789abcdef",
+          "build id read back from installed.cfg");
+    core_updater_refresh(&updater);
+    wait_idle(&updater);
+    fake = find(&updater, "Fake");
     check(read_text(core.c_str()) == "fake core version 2, a bit longer\n", "updated bytes");
     check(read_text((core + ".old").c_str()) == "fake core version 1\n", ".old is the previous one");
     check(core_updater_status(&updater, fake) == CoreStatus::installed, "up to date after update");
@@ -133,6 +144,7 @@ int main(int argc, char** argv)
     check(core_updater_remove(&updater, fake, nullptr), "remove");
     check(!host_fs_exists(core.c_str()) && !host_fs_exists((core + ".old").c_str()), "files removed");
     check(core_updater_status(&updater, fake) == CoreStatus::not_installed, "not installed after remove");
+    check(core_updater_installed_build(&updater, "fake_libretro.so").empty(), "build id gone after remove");
 
     // A core put there by hand.
     check(host_fs_write_file(core.c_str(), "mine\n", 5), "core by hand");
@@ -198,6 +210,46 @@ int main(int argc, char** argv)
     core_index_parse(&names, names_text, std::strlen(names_text), "test-target");
     check(names.entries.size() == 1 && names.entries[0].file == "c_libretro.dll",
           "installed.cfg and a .zip are not core file names");
+
+    // Build ids: optional; a malformed one is dropped, the core kept.
+    CoreIndex builds;
+    const char* builds_text =
+        "release=x\ntarget=test-target\n"
+        "[test-target/a]\nname=A\nfile=a_libretro.so\ncommit=c\nurl=a.zip\nsize=1\nbuild=0123456789abcdef\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "library_sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "[test-target/b]\nname=B\nfile=b_libretro.so\ncommit=c\nurl=b.zip\nsize=1\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "library_sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "[test-target/c]\nname=C\nfile=c_libretro.so\ncommit=c\nurl=c.zip\nsize=1\nbuild=0123456789ABCDEF\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "library_sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "[test-target/d]\nname=D\nfile=d_libretro.so\ncommit=c\nurl=d.zip\nsize=1\nbuild=abc\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "library_sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "[test-target/e]\nname=E\nfile=e_libretro.so\ncommit=c\nurl=e.zip\nsize=1\nbuild=0123456789abcdeg\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n"
+        "library_sha256=0000000000000000000000000000000000000000000000000000000000000000\n";
+    check(core_index_parse(&builds, builds_text, std::strlen(builds_text), "test-target"), "index with build ids");
+    check(builds.entries.size() == 5, "malformed build ids don't drop a core");
+    if (builds.entries.size() == 5)
+    {
+        check(builds.entries[0].build == "0123456789abcdef", "build id parsed");
+        check(builds.entries[1].build.empty(), "no build id reads as empty");
+        check(builds.entries[2].build.empty() && builds.entries[3].build.empty() && builds.entries[4].build.empty(),
+              "uppercase, short and non-hex build ids ignored");
+    }
+
+    // An installed.cfg from an older piccolo (no build ids) reads as empty.
+    const char* old_installed =
+        "[fake_libretro.so]\nversion=aaaaaaa\ncommit=aaaa\n"
+        "sha256=0000000000000000000000000000000000000000000000000000000000000000\n";
+    check(host_fs_write_file((cores + "/installed.cfg").c_str(), old_installed, std::strlen(old_installed)),
+          "old installed.cfg");
+    check(init_site(&updater, "site1"), "init with an old installed.cfg");
+    check(core_updater_installed_version(&updater, "fake_libretro.so") == "aaaaaaa" &&
+              core_updater_installed_build(&updater, "fake_libretro.so").empty(),
+          "old installed.cfg: version kept, no build id");
 
     // Wrong target.
     CoreIndex index;

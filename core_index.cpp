@@ -92,6 +92,25 @@ static bool is_sha256(const std::string* text)
     return true;
 }
 
+// A build id as make-release.sh writes it: 16 lowercase hex digits today; any
+// length from 8 to 64 is taken so a longer hash later still reads.
+static bool is_build_id(const std::string* text)
+{
+    if (text->size() < 8 || text->size() > 64)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < text->size(); i++)
+    {
+        char c = (*text)[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 static int64_t to_size(const std::string* text)
 {
     if (text->empty())
@@ -159,6 +178,7 @@ bool core_index_parse(CoreIndex* index, const char* text, size_t size, const cha
         entry.file           = value_of(&file, section, "file");
         entry.version        = value_of(&file, section, "version");
         entry.commit         = value_of(&file, section, "commit");
+        entry.build          = value_of(&file, section, "build");
         entry.license        = value_of(&file, section, "license");
         entry.free           = value_of(&file, section, "free") == "true";
         entry.type           = type_of(&type);
@@ -174,6 +194,12 @@ bool core_index_parse(CoreIndex* index, const char* text, size_t size, const cha
         {
             host_log(LogLevel::warning, "core index: [%s] is incomplete or invalid, skipped", section);
             continue;
+        }
+        // Optional: a malformed one only loses the build check, not the core.
+        if (!entry.build.empty() && !is_build_id(&entry.build))
+        {
+            host_log(LogLevel::warning, "core index: [%s] has a malformed build id, ignored", section);
+            entry.build.clear();
         }
         if (core_index_find_file(index, entry.file.c_str()) >= 0)
         {

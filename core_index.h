@@ -36,6 +36,10 @@ struct CoreIndexEntry
     std::string file;             // "sameboy_libretro.so": the name it's installed under
     std::string version;          // upstream tag, "v1.0.5"
     std::string commit;           // upstream commit (what "up to date" compares)
+    std::string build;            // our build's id: a hash of the core's recipe in
+                                  // multitap-org/cores (upstream commit, patches,
+                                  // build script), so netplay can tell two builds
+                                  // apart; "" in older indexes or if malformed
     std::string license;          // SPDX-style, "MIT", "GPL-2.0", "Non-commercial"
     bool        free = false;     // free-licensed (store builds offer only these)
     CoreType    type = CoreType::main;

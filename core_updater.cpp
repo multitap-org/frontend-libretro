@@ -449,6 +449,7 @@ bool core_updater_remove(CoreUpdater* updater, int32_t entry, const char* runnin
     SDL_RemovePath((dest + ".old").c_str());
     settings_file_remove(&updater->installed, chosen->file.c_str(), "version");
     settings_file_remove(&updater->installed, chosen->file.c_str(), "commit");
+    settings_file_remove(&updater->installed, chosen->file.c_str(), "build");
     settings_file_remove(&updater->installed, chosen->file.c_str(), "sha256");
     settings_file_remove(&updater->installed, chosen->file.c_str(), "release");
     settings_file_save(&updater->installed, installed_path(updater).c_str(), INSTALLED_HEADER);
@@ -491,6 +492,15 @@ void core_updater_poll(CoreUpdater* updater)
         const char* section = entry->file.c_str();
         settings_file_set(&updater->installed, section, "version", entry->version.c_str());
         settings_file_set(&updater->installed, section, "commit", entry->commit.c_str());
+        // An index without build ids must not leave the previous core's id behind.
+        if (entry->build.empty())
+        {
+            settings_file_remove(&updater->installed, section, "build");
+        }
+        else
+        {
+            settings_file_set(&updater->installed, section, "build", entry->build.c_str());
+        }
         settings_file_set(&updater->installed, section, "sha256", entry->library_sha256.c_str());
         settings_file_set(&updater->installed, section, "release", updater->index.release.c_str());
         if (!settings_file_save(&updater->installed, installed_path(updater).c_str(), INSTALLED_HEADER))
@@ -538,4 +548,10 @@ std::string core_updater_installed_version(const CoreUpdater* updater, const cha
 {
     const char* version = settings_file_get(&updater->installed, file, "version");
     return version != nullptr ? std::string(version) : std::string();
+}
+
+std::string core_updater_installed_build(const CoreUpdater* updater, const char* file)
+{
+    const char* build = settings_file_get(&updater->installed, file, "build");
+    return build != nullptr ? std::string(build) : std::string();
 }
