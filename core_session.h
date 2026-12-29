@@ -59,6 +59,17 @@ enum class CoreSessionFrame
     shut_down,   // the core asked to shut down; the session stopped it
 };
 
+// Something else that runs the core's frames (piccolo's rollback netplay:
+// host-libretro's libretro_rollback.h), asked for each frame due, with the
+// controls it would get.
+enum class CoreSessionDrive
+{
+    own,      // not now: the session runs the frame, as without a driver
+    ran,      // a frame ran: its picture and sound are the core's
+    waited,   // none ran (it waits for another device): the last picture stays, no sound
+};
+typedef CoreSessionDrive (*CoreSessionDriver)(void* user, LibretroHost* host, const LibretroInputState* input);
+
 // SCOPED SAVES: the folder under the saves directory a game's SRAM and the
 // core's own files go in (Andrés, 2026-12-25). The core is told that folder
 // as its save directory before retro_set_environment.
@@ -118,6 +129,9 @@ struct CoreSession
 
     bool     paused     = false;
     bool     step_once  = false;      // run exactly one frame while paused
+
+    CoreSessionDriver driver      = nullptr;   // the frontend's; nullptr = none
+    void*             driver_user = nullptr;
 
     // Fast forward (CORE_SESSION_FAST_FORWARD_BUDGET): on while the frontend
     // sets `fast_forward` (a toggle) or the fast forward key is held (Space,
