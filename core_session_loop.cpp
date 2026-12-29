@@ -273,14 +273,31 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
         {
             break;
         }
+        CoreSessionDrive drive = CoreSessionDrive::own;
+        if (session->driver != nullptr)
+        {
+            drive = session->driver(session->driver_user, session->host, &input);
+        }
+        if (drive == CoreSessionDrive::waited)
+        {
+            if (i == 0)
+            {
+                return CoreSessionFrame::skipped;
+            }
+            break;
+        }
         // Linked to a second console: no rewind (it can't go back alone),
-        // and no recording or AUTO measuring meanwhile.
-        bool rewinds = session->rewind != nullptr && !libretro_host_linked(session->host);
+        // and no recording or AUTO measuring meanwhile. The same for a frame
+        // the driver ran: going back is its business.
+        bool rewinds = session->rewind != nullptr && !libretro_host_linked(session->host) && drive == CoreSessionDrive::own;
         if (rewinds)
         {
             core_rewind_before_frame(session->rewind, &input);
         }
-        libretro_host_run_frame(session->host);
+        if (drive == CoreSessionDrive::own)
+        {
+            libretro_host_run_frame(session->host);
+        }
         uint64_t frame_ns = SDL_GetTicksNS() - frame_started;
         session->stats.frames++;
         session->stats.run_ns += frame_ns;
