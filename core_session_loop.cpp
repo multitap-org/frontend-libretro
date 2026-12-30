@@ -155,6 +155,8 @@ void core_session_update(CoreSession* session, AppShell* shell, bool keyboard_fo
     double slower = core_session_slow_motion(session) ? static_cast<double>(CORE_SESSION_SLOW_MOTION) : 1.0;
     audio_output_set_speed(&session->audio, frame_timing_audio_ratio(&session->timing) / slower,
                            session->audio_config.rate_control);
+    double fps = session->timing.core_fps;
+    audio_output_set_period(&session->audio, fps > 0.0 ? 1.0 / fps : 0.0);
 }
 
 // How long one loop may spend running core frames while fast-forwarding: a
