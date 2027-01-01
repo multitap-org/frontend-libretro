@@ -221,7 +221,7 @@ CoreSessionFrame core_session_run_frame(CoreSession* session, AppShell* shell, c
         return CoreSessionFrame::skipped;
     }
     // Minimized: nothing is presented, so vsync wouldn't pace the core.
-    if (SDL_GetWindowFlags(shell->window) & SDL_WINDOW_MINIMIZED)
+    if (!session->run_minimized && (SDL_GetWindowFlags(shell->window) & SDL_WINDOW_MINIMIZED) != 0)
     {
         // The queue runs dry on purpose: clear it so restoring isn't an underrun.
         audio_output_clear(&session->audio);

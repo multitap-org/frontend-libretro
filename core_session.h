@@ -129,6 +129,9 @@ struct CoreSession
 
     bool     paused     = false;
     bool     step_once  = false;      // run exactly one frame while paused
+    // The game runs with the window minimized too: it is played on another
+    // device. The frontend paces it with the Exact timer then (nothing presents).
+    bool     run_minimized = false;
 
     CoreSessionDriver driver      = nullptr;   // the frontend's; nullptr = none
     void*             driver_user = nullptr;
