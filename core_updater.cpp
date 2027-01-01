@@ -135,9 +135,13 @@ static void worker_refresh(CoreUpdaterWorker* worker)
     std::string url       = worker->base_url + "/v1/index/" + worker->target + ".cfg";
     std::string index     = worker->work_dir + "/" + worker->target + ".cfg";
     std::string signature = index + ".sig";
-    if (!worker_download(worker, url.c_str(), index.c_str(), INDEX_MAX_BYTES) ||
-        !worker_download(worker, (url + ".sig").c_str(), signature.c_str(), SIGNATURE_MAX_BYTES))
+    if (!worker_download(worker, url.c_str(), index.c_str(), INDEX_MAX_BYTES))
     {
+        return;
+    }
+    if (!worker_download(worker, (url + ".sig").c_str(), signature.c_str(), SIGNATURE_MAX_BYTES))
+    {
+        SDL_RemovePath(index.c_str());   // of no use without it
         return;
     }
 
@@ -426,6 +430,14 @@ bool core_updater_install(CoreUpdater* updater, int32_t entry, const char* runni
     return true;
 }
 
+static void save_installed(CoreUpdater* updater)
+{
+    if (!settings_file_save(&updater->installed, installed_path(updater).c_str(), INSTALLED_HEADER))
+    {
+        host_log(LogLevel::warning, "core_updater: can't write %s", installed_path(updater).c_str());
+    }
+}
+
 bool core_updater_remove(CoreUpdater* updater, int32_t entry, const char* running_file)
 {
     if (!updater->initialized || updater->state != CoreUpdaterState::idle)
@@ -452,7 +464,7 @@ bool core_updater_remove(CoreUpdater* updater, int32_t entry, const char* runnin
     settings_file_remove(&updater->installed, chosen->file.c_str(), "build");
     settings_file_remove(&updater->installed, chosen->file.c_str(), "sha256");
     settings_file_remove(&updater->installed, chosen->file.c_str(), "release");
-    settings_file_save(&updater->installed, installed_path(updater).c_str(), INSTALLED_HEADER);
+    save_installed(updater);
     updater->cores_changed = true;
     updater->message = chosen->name + " removed";
     updater->message_is_error = false;
@@ -503,10 +515,7 @@ void core_updater_poll(CoreUpdater* updater)
         }
         settings_file_set(&updater->installed, section, "sha256", entry->library_sha256.c_str());
         settings_file_set(&updater->installed, section, "release", updater->index.release.c_str());
-        if (!settings_file_save(&updater->installed, installed_path(updater).c_str(), INSTALLED_HEADER))
-        {
-            host_log(LogLevel::warning, "core_updater: can't write %s", installed_path(updater).c_str());
-        }
+        save_installed(updater);
         updater->cores_changed = true;
     }
     host_log(worker->ok ? LogLevel::info : LogLevel::warning, "core_updater: %s", updater->message.c_str());
