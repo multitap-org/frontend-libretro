@@ -31,8 +31,9 @@ static void copy_text(char* destination, size_t size, const char* source)
 // ---------------------------------------------------------------------------
 
 // The cache's format. A file with another version (or none) is ignored, so
-// every core is peeked again once.
-static const char CACHE_VERSION[] = "3";
+// every core is peeked again once. (4: one of before may have a core with the
+// answers of another that ran.)
+static const char CACHE_VERSION[] = "4";
 
 static void set_text(SettingsFile* file, const char* section, const char* key, const char* value)
 {
@@ -392,6 +393,20 @@ static void sort_entries(CoreCatalogEntry* entries, int32_t count)
     }
 }
 
+// Is `path` the file of the core `running` has open, however each is spelled?
+static bool is_running_file(const LibretroHost* running, const char* path)
+{
+    if (running == nullptr || running->core.library.handle == nullptr)
+    {
+        return false;
+    }
+    char here[LIBRETRO_PATH_MAX] = {};
+    char there[LIBRETRO_PATH_MAX] = {};
+    return std::strcmp(running->core_path, path) == 0 ||
+           (host_fs_canonical(path, here, sizeof(here)) && host_fs_canonical(running->core_path, there, sizeof(there)) &&
+            std::strcmp(here, there) == 0);
+}
+
 void core_catalog_init(CoreCatalog* catalog, const char* directory, const char* cache_path)
 {
     copy_text(catalog->directory, sizeof(catalog->directory), directory);
@@ -448,11 +463,11 @@ void core_catalog_scan(CoreCatalog* catalog, const LibretroHost* running)
         }
 
         changed = true;
-        bool is_running = running != nullptr && running->core.library.handle != nullptr &&
-                          std::strcmp(running->core_path, path) == 0;
-        if (is_running)
+        bool file_says = true;   // what this file says, and not what is in memory from before it
+        if (is_running_file(running, path))
         {
             libretro_host_core_info(running, &entry->info);   // (it can't be peeked: same library)
+            file_says = false;   // (and it may be the version before an update)
         }
         else
         {
@@ -460,17 +475,11 @@ void core_catalog_scan(CoreCatalog* catalog, const LibretroHost* running)
             libretro_host_peek_core(path, &entry->info);
             marker_clear(catalog);
             catalog->peeked_last_scan++;
-            // The host refused: it's loaded under another spelling of its path.
-            // If it's the running core, its host has the real info.
-            if (entry->info.already_loaded && running != nullptr && running->core.library.handle != nullptr)
-            {
-                libretro_host_core_info(running, &entry->info);
-            }
-            // Never cache "already loaded": once it's unloaded, the next scan must peek it.
-            if (entry->info.already_loaded)
-            {
-                entry->mtime = -1;
-            }
+            file_says = !entry->info.already_loaded && !entry->info.maybe_old;
+        }
+        if (!file_says)
+        {
+            entry->mtime = -1;   // no file's: the next scan asks again
         }
     }
     if (names != nullptr)

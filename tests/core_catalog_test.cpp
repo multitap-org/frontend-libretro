@@ -1,9 +1,12 @@
 // Checks core_catalog: a core's subsystems come from peeking it, survive the
 // cache file (read back without peeking again), and a cache from an older
 // format is ignored. Each unusable file's reason code (error_code) survives
-// the cache. Also core_session_special_game_name.
+// the cache. A core updated while it, or the version before it, is in memory is
+// never kept with another core's answers or the old version's. Also
+// core_session_special_game_name.
 //
 // Usage: frontend_core_catalog_test <host-libretro's test core> <its core missing a symbol> <scratch folder>
+//                                   <its test core with another name> <its test link core>
 // Exit code 0 = all checks passed. Each failure is printed.
 
 #include <cstdio>
@@ -14,6 +17,7 @@
 
 #include "core_catalog.h"
 #include "core_session.h"
+#include "dynamic_library.h"
 #include "host_fs.h"
 #include "test_check.h"
 
@@ -288,6 +292,88 @@ static void test_old_version(const char* test_core, const char* missing_symbol_c
     delete catalog;
 }
 
+// Another version at `path`, as the updater puts it there: the old file is moved
+// away first (Windows replaces no library that is loaded).
+static void put_version(const char* core, const std::string* path, uint64_t mtime)
+{
+    std::string old = *path + ".old";
+    check(!host_fs_exists(path->c_str()) || host_fs_rename(path->c_str(), old.c_str()), "update: move the old file away");
+    check(copy_file(core, path->c_str()) && host_fs_set_mtime(path->c_str(), mtime), "update: put the new one there");
+}
+
+static std::string name_of(const CoreCatalog* catalog, const char* file_name)
+{
+    const CoreCatalogEntry* entry = find_entry(catalog, file_name);
+    return entry != nullptr && entry->info.usable ? entry->info.name : "";
+}
+
+// An app's next start: what the cache kept, and how many cores it asks again.
+static int32_t scan_afresh(CoreCatalog* catalog, const std::string* cores, const std::string* cache)
+{
+    core_catalog_init(catalog, cores->c_str(), cache->c_str());
+    core_catalog_scan(catalog, nullptr);
+    return catalog->peeked_last_scan;
+}
+
+constexpr const char* FIRST_NAME = "multitap test core";
+constexpr const char* SECOND_NAME = "multitap second core";
+constexpr const char* OTHER_NAME = "Test Link Core";
+
+// `first` and `second` stand for two versions of a core; `other_core` is another one.
+static void test_updated_core(const char* first, const char* second, const char* other_core, const char* scratch)
+{
+    std::string cores = std::string(scratch) + "/cores_updated";
+    std::string cache = std::string(scratch) + "/updated_cache.cfg";
+    std::string played = cores + "/played_libretro.so";
+    std::string other = cores + "/other_libretro.so";
+    put_version(first, &played, 1000000);
+    put_version(other_core, &other, 1000000);
+    CoreCatalog* catalog = new CoreCatalog{};
+    check(scan_afresh(catalog, &cores, &cache) == 2 && name_of(catalog, "played_libretro.so") == FIRST_NAME,
+          "update: both peeked");
+
+    // Played and closed, but it stays in memory, as some C++ cores do (here
+    // because we hold it). Then it is updated, with the other core running.
+    DynamicLibrary stays;
+    check(dynamic_library_open(&stays, played.c_str()), "update: the core stays in memory");
+    put_version(second, &played, 1000100);
+    LibretroHost* host = new LibretroHost{};
+    LibretroHostConfig config;
+    check(libretro_host_load_core(host, other.c_str(), &config), "update: the other core runs");
+    core_catalog_scan(catalog, host);
+    std::string name = name_of(catalog, "played_libretro.so");
+    check(name == FIRST_NAME || name == SECOND_NAME,
+          "update: the updated core is usable, and isn't taken for the one that runs");
+    check(name_of(catalog, "other_libretro.so") == OTHER_NAME, "update: the other is itself");
+    libretro_host_unload_core(host);
+    core_catalog_scan(catalog, nullptr);
+    check(name_of(catalog, "played_libretro.so") != "", "update: usable with nothing running too");
+    dynamic_library_close(&stays);
+    check(scan_afresh(catalog, &cores, &cache) == 1 && name_of(catalog, "played_libretro.so") == SECOND_NAME,
+          "update: after a restart it is asked again, and is the new one");
+    check(scan_afresh(catalog, &cores, &cache) == 0 && name_of(catalog, "played_libretro.so") == SECOND_NAME,
+          "update: and that is kept");
+
+    // Updated while it runs: what its host has is the version that runs.
+    check(libretro_host_load_core(host, played.c_str(), &config), "update: the core runs");
+    put_version(first, &played, 1000200);
+    core_catalog_scan(catalog, host);
+    check(catalog->peeked_last_scan == 0 && name_of(catalog, "played_libretro.so") == SECOND_NAME,
+          "update: a running core isn't peeked");
+    libretro_host_unload_core(host);
+    check(scan_afresh(catalog, &cores, &cache) == 1 && name_of(catalog, "played_libretro.so") == FIRST_NAME,
+          "update: and isn't kept as the new file's");
+
+    // The running core's path spelled another way is the same file.
+    check(libretro_host_load_core(host, (cores + "/./other_libretro.so").c_str(), &config), "update: another spelling runs");
+    core_catalog_refresh(catalog, host);
+    check(catalog->peeked_last_scan == 1 && name_of(catalog, "other_libretro.so") == OTHER_NAME,
+          "update: it has the running core's info");
+    libretro_host_unload_core(host);
+    delete host;
+    delete catalog;
+}
+
 static void test_special_game_name()
 {
     const char* paths[] = { "/games/SGB.sfc", nullptr, "/games/gb.7z#Puzzle/Tetris (World).gb" };
@@ -304,15 +390,17 @@ static void test_special_game_name()
 
 int main(int argc, char** argv)
 {
-    if (argc != 4)
+    if (argc != 6)
     {
-        std::printf("usage: frontend_core_catalog_test <test core> <core missing a symbol> <scratch folder>\n");
+        std::printf("usage: frontend_core_catalog_test <test core> <core missing a symbol> <scratch folder> "
+                    "<the test core with another name> <another core>\n");
         return 2;
     }
     test_catalog(argv[1], argv[3]);
     test_crash_marker(argv[3]);
     test_error_codes(argv[2], argv[3]);
     test_old_version(argv[1], argv[2], argv[3]);
+    test_updated_core(argv[1], argv[4], argv[5], argv[3]);
     test_special_game_name();
     return test_result("core catalog");
 }

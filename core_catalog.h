@@ -7,7 +7,10 @@
 // loading the library, so the results are cached in a text file and a core
 // is only peeked again when its file changes (size or modification time).
 // Files that aren't usable cores are cached too, with the reason, so they
-// aren't retried on every scan.
+// aren't retried on every scan. What may be an older version's answer isn't
+// cached as the file's, and is asked again by the next scan: a core that is
+// loaded, or still in memory from before, keeps running as it was while its
+// file is replaced (an update).
 //
 // Cache file (hosts-common's settings_file): one section per core file,
 //   [snes9x_libretro.so]
@@ -59,8 +62,8 @@ struct CoreCatalog
 void core_catalog_init(CoreCatalog* catalog, const char* directory, const char* cache_path);
 
 // Lists the folder; peeks new or changed cores; writes the cache if anything
-// changed. `running` (may be nullptr) is a host with a core loaded: that core
-// is never peeked (it's the same library), its info is taken from the host.
+// changed. `running` (may be nullptr) is a host with a core loaded: its file is
+// never peeked (it's the same library), its info is taken from the host.
 void core_catalog_scan(CoreCatalog* catalog, const LibretroHost* running);
 
 // Forgets every cached result and scans again, peeking every core (except
