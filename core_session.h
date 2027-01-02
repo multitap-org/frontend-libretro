@@ -81,6 +81,13 @@ enum class SavesScope
     game,     // <saves>/<core>/<game>
 };
 
+// The content folder's name ("Super Nintendo" for ".../Super Nintendo/smw.sfc",
+// "" without content): the core options' folder layer and SCOPED SAVES' folder.
+// A game inside an archive is in the archive's folder, whatever folder inside
+// it holds the game (".../Super Nintendo/pack.zip#roms/smw.sfc": "Super
+// Nintendo", not "pack.zip#roms").
+void core_session_folder_name(const char* content_path, char* out, size_t out_size);
+
 // The folder under the saves directory for `scope` ("" = the saves
 // directory itself). `folder` is the content's folder name, `game` the
 // game's ("" without content: the core's name stands for it).

@@ -88,12 +88,7 @@ void core_session_destroy(CoreSession* session, AppShell* shell)
 // Options
 // ---------------------------------------------------------------------------
 
-// The content folder's name ("Super Nintendo" for ".../Super Nintendo/smw.sfc"),
-// the core options' folder layer. A game inside an archive is in the
-// archive's folder, whatever folder inside it holds the game
-// (".../Super Nintendo/pack.zip#roms/smw.sfc": "Super Nintendo", not
-// "pack.zip#roms").
-static void folder_name(const char* content_path, char* out, size_t out_size)
+void core_session_folder_name(const char* content_path, char* out, size_t out_size)
 {
     out[0] = '\0';
     if (content_path == nullptr)
@@ -199,7 +194,7 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     char core[256] = {};
     char folder[LIBRETRO_PATH_MAX] = {};
     libretro_core_short_name(core_path, core, sizeof(core));
-    folder_name(folder_of, folder, sizeof(folder));
+    core_session_folder_name(folder_of, folder, sizeof(folder));
     if (session->option_store != nullptr)
     {
         core_options_store_set_context(session->option_store, core, folder, game != nullptr ? game : "");
