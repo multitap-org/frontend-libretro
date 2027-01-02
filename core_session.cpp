@@ -216,6 +216,12 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
         saves_folder += std::string("/") + session->own_folder;
         states_directory += states_directory.empty() ? std::string() : std::string("/") + session->own_folder;
     }
+    std::string states_folder = core;
+    if (session->save_folder[0] != '\0')
+    {
+        saves_folder += std::string("/") + session->save_folder;
+        states_folder += std::string("/") + session->save_folder;
+    }
     std::string save_directory = session->saves_directory;
     if (!save_directory.empty())
     {
@@ -229,6 +235,7 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     config.saves_folder = saves_folder.c_str();
     config.save_directory = save_directory.c_str();
     config.states_directory = states_directory.c_str();
+    config.states_folder = states_folder.c_str();
     config.system_directory = session->system_directory;
     config.saved_options = saved.data();
     config.saved_option_count = static_cast<uint32_t>(saved.size());

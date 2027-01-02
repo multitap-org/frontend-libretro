@@ -102,6 +102,9 @@ struct CoreSession
     // <saves>/<the scope's folder>/<own>, <states>/<own>/<core>. For a game
     // whose name another one's saves already have.
     char     own_folder[LIBRETRO_PATH_MAX] = {};
+    // And one inside that, for a game with several saves ("" = its first):
+    // <saves>/<the scope's folder>/<own>/<save>, <states>/<own>/<core>/<save>.
+    char     save_folder[64] = {};
     char     system_directory[LIBRETRO_PATH_MAX] = {};                    // BIOS etc. ("" = none)
     char     cache_directory[LIBRETRO_PATH_MAX] = {};                     // files extracted from archives ("" = none)
     uint32_t options_version = LIBRETRO_CORE_OPTIONS_VERSION_MAX;         // reported to the core
