@@ -75,23 +75,20 @@ typedef CoreSessionDrive (*CoreSessionDriver)(void* user, LibretroHost* host, co
 // as its save directory before retro_set_environment.
 enum class SavesScope
 {
-    off,      // <saves>
-    folder,   // <saves>/<the content's folder name>: one folder for a system's games, whatever the core
-    core,     // <saves>/<core>
-    game,     // <saves>/<core>/<game>
+    core,   // <saves>/<core>
+    game,   // <saves>/<core>/<game>
 };
 
 // The content folder's name ("Super Nintendo" for ".../Super Nintendo/smw.sfc",
-// "" without content): the core options' folder layer and SCOPED SAVES' folder.
+// "" without content): the core options' folder layer.
 // A game inside an archive is in the archive's folder, whatever folder inside
 // it holds the game (".../Super Nintendo/pack.zip#roms/smw.sfc": "Super
 // Nintendo", not "pack.zip#roms").
 void core_session_folder_name(const char* content_path, char* out, size_t out_size);
 
-// The folder under the saves directory for `scope` ("" = the saves
-// directory itself). `folder` is the content's folder name, `game` the
-// game's ("" without content: the core's name stands for it).
-std::string core_session_saves_folder(SavesScope scope, const char* core, const char* folder, const char* game);
+// The folder under the saves directory for `scope`. `game` is the game's name
+// ("" without content: the core's name stands for it).
+std::string core_session_saves_folder(SavesScope scope, const char* core, const char* game);
 
 struct CoreSession
 {

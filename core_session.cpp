@@ -167,21 +167,15 @@ bool core_session_reset_option(CoreSession* session, CoreOptionLayer layer, cons
 // Start
 // ---------------------------------------------------------------------------
 
-std::string core_session_saves_folder(SavesScope scope, const char* core, const char* folder, const char* game)
+std::string core_session_saves_folder(SavesScope scope, const char* core, const char* game)
 {
-    switch (scope)
+    std::string folder = core;
+    if (scope == SavesScope::game)
     {
-        case SavesScope::off:
-            return "";
-        case SavesScope::folder:
-            // A drive's root ("Y:") or no content: the saves directory itself.
-            return std::strchr(folder, ':') != nullptr ? "" : folder;
-        case SavesScope::core:
-            return core;
-        case SavesScope::game:
-            return std::string(core) + "/" + (game[0] != '\0' ? game : core);
+        folder += "/";
+        folder += game[0] != '\0' ? game : core;
     }
-    return core;
+    return folder;
 }
 
 // Loads the core with the stored option values for this core, folder and
@@ -215,15 +209,15 @@ static bool load_core(CoreSession* session, AppShell* shell, const char* core_pa
     // SCOPED SAVES: SRAM and the core's own files (melonDS DS's SD card) in
     // the same folder, known before retro_set_environment: some cores ask
     // for it there (Andrés, 2026-12-25).
-    std::string saves_folder = core_session_saves_folder(session->saves_scope, core, folder, game != nullptr ? game : "");
+    std::string saves_folder = core_session_saves_folder(session->saves_scope, core, game != nullptr ? game : "");
     std::string states_directory = session->states_directory;
     if (session->own_folder[0] != '\0')
     {
-        saves_folder += saves_folder.empty() ? session->own_folder : std::string("/") + session->own_folder;
+        saves_folder += std::string("/") + session->own_folder;
         states_directory += states_directory.empty() ? std::string() : std::string("/") + session->own_folder;
     }
     std::string save_directory = session->saves_directory;
-    if (!save_directory.empty() && !saves_folder.empty())
+    if (!save_directory.empty())
     {
         save_directory += "/" + saves_folder;
     }
